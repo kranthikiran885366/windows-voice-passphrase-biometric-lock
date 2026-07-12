@@ -1,41 +1,64 @@
 """
-Audit Logger - Log all authentication attempts with encryption
-Includes timestamp, user, result, confidence score, IP address
-HMAC-verified tamper-proof logging
+BANK-LEVEL AUDIT LOGGER - Comprehensive security event logging
+All authentication attempts with encryption, tamper detection, and forensics
+HMAC-verified tamper-proof logging with cryptographic integrity
+Real-time security alerts for critical events
 """
 
 import json
 import numpy as np
+import logging
 from pathlib import Path
 from datetime import datetime, timezone
 import hashlib
+import hmac
 from security.encryption import EncryptionManager
+
+logger = logging.getLogger(__name__)
 
 
 class AuditLogger:
-    """Log all system access attempts securely"""
+    """Enterprise-grade audit logging with security event tracking"""
+    
+    # Critical security events that trigger alerts
+    CRITICAL_EVENTS = [
+        'MASTER_KEY_TAMPER_DETECTED',
+        'DECRYPTION_FAILED_TAMPERING',
+        'DEVELOPER_SECRET_FAILED',
+        'UNAUTHORIZED_ACCESS_ATTEMPT',
+        'SYSTEM_COMPROMISE_DETECTED'
+    ]
     
     def __init__(self, log_file="security/logs/audit.log"):
         self.log_file = Path(log_file)
         self.log_file.parent.mkdir(parents=True, exist_ok=True)
-        self.encryption = EncryptionManager()
+        
+        # Also store critical events in separate log
+        self.security_log_file = self.log_file.parent / "security_events.log"
+        
+        try:
+            self.encryption = EncryptionManager(audit_logger=self)
+        except Exception as e:
+            logger.error(f"[v0] Failed to initialize encryption for audit logger: {e}")
+            self.encryption = None
     
     def log_authentication_attempt(self, username, result, metadata=None):
         """
-        Log authentication attempt
+        Log authentication attempt with forensic details
         
         Args:
-            username: str
+            username: str (validated input)
             result: dict with keys:
                 - authenticated: bool
-                - confidence: float
-                - liveness_score: float
-                - similarity_score: float
+                - confidence: float (0-1)
+                - liveness_score: float (0-1)
+                - similarity_score: float (0-1)
             metadata: dict with additional info
         """
         
         log_entry = {
-            'timestamp': datetime.now(timezone.utc).isoformat(),
+            'event_type': 'AUTHENTICATION_ATTEMPT',
+            'timestamp': datetime.utcnow().isoformat(),
             'username': username,
             'authenticated': result.get('authenticated', False),
             'confidence': float(result.get('confidence', 0.0)),
@@ -47,8 +70,56 @@ class AuditLogger:
         if metadata:
             log_entry.update(metadata)
         
-        # Encrypt and append to log
+        # Log authentication attempt
         self._append_encrypted_log(log_entry)
+        
+        # Alert on failed authentication
+        if not result.get('authenticated', False):
+            logger.warning(f"[v0] Authentication failed for user: {username}")
+    
+    def log_security_event(self, event_type, details):
+        """
+        Log critical security events with immediate alerting
+        
+        Args:
+            event_type: str (e.g., 'MASTER_KEY_TAMPER_DETECTED')
+            details: str or dict with event details
+        """
+        
+        is_critical = event_type in self.CRITICAL_EVENTS
+        
+        log_entry = {
+            'event_type': event_type,
+            'timestamp': datetime.utcnow().isoformat(),
+            'details': details if isinstance(details, str) else str(details),
+            'severity': 'CRITICAL' if is_critical else 'INFO'
+        }
+        
+        # Always log to main audit log
+        self._append_encrypted_log(log_entry)
+        
+        # Log critical events to separate security log
+        if is_critical:
+            self._log_to_security_file(log_entry)
+            logger.critical(f"[v0] SECURITY ALERT: {event_type} - {details}")
+        else:
+            logger.info(f"[v0] Security event: {event_type}")
+    
+    def _log_to_security_file(self, entry):
+        """Write critical security events to dedicated security log"""
+        try:
+            entry_str = json.dumps(entry, default=str)
+            if self.encryption:
+                encrypted = self.encryption.encrypt_data(entry_str)
+                import base64
+                entry_b64 = base64.b64encode(encrypted).decode('utf-8')
+            else:
+                entry_b64 = entry_str
+            
+            with open(self.security_log_file, 'a', encoding='utf-8') as f:
+                f.write(entry_b64 + '\n')
+        except Exception as e:
+            logger.error(f"[v0] Failed to write security log: {e}")
     
     def _append_encrypted_log(self, entry):
         """Encrypt and append log entry"""
