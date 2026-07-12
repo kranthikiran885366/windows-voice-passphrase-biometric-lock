@@ -1,7 +1,8 @@
 """
-Voice Processor - MFCC Feature Extraction with Advanced Audio Analysis
+Voice Processor - MFCC Feature Extraction with Offline Support
 Converts raw audio to 13-dimensional MFCC features for speaker recognition
-Includes advanced preprocessing and feature engineering
+Includes advanced preprocessing, feature engineering, and offline caching
+Supports 100% offline operation with cached models and embeddings
 """
 
 import numpy as np
@@ -9,11 +10,21 @@ import librosa
 from scipy import signal
 import soundfile as sf
 import warnings
+import json
+import pickle
+from pathlib import Path
+import logging
+
 warnings.filterwarnings('ignore')
+logger = logging.getLogger(__name__)
 
 
 class VoiceProcessor:
-    """Process audio into speaker recognition features with advanced techniques"""
+    """Process audio into speaker recognition features with offline support"""
+    
+    # Offline cache configuration
+    OFFLINE_CACHE_DIR = Path("data/cache/voice_features")
+    ENABLE_OFFLINE_CACHE = True
     
     def __init__(self, sample_rate=16000, n_mfcc=13):
         self.sample_rate = sample_rate
@@ -21,6 +32,10 @@ class VoiceProcessor:
         self.n_fft = 2048
         self.hop_length = 512
         self.n_mels = 40
+        
+        # Initialize offline cache
+        if self.ENABLE_OFFLINE_CACHE:
+            self.OFFLINE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         
     def load_audio(self, audio_path):
         """Load audio file and normalize with noise floor filtering"""
@@ -111,6 +126,72 @@ class VoiceProcessor:
             hop_length=self.hop_length
         )[0]
         return spec_centroid
+    
+    def cache_features(self, username: str, features: dict) -> bool:
+        """Cache extracted voice features for offline operation"""
+        try:
+            cache_file = self.OFFLINE_CACHE_DIR / f"{username}_features.pkl"
+            
+            cache_data = {
+                'username': username,
+                'features': features,
+                'cached_at': str(Path(__file__).parent),
+                'sample_rate': self.sample_rate
+            }
+            
+            with open(cache_file, 'wb') as f:
+                pickle.dump(cache_data, f)
+            
+            logger.info(f"[v0] Voice features cached for {username}")
+            return True
+        except Exception as e:
+            logger.error(f"[v0] Failed to cache voice features: {e}")
+            return False
+    
+    def load_cached_features(self, username: str) -> dict:
+        """Load cached voice features for offline verification"""
+        try:
+            cache_file = self.OFFLINE_CACHE_DIR / f"{username}_features.pkl"
+            
+            if not cache_file.exists():
+                logger.warning(f"[v0] No cached features for {username}")
+                return None
+            
+            with open(cache_file, 'rb') as f:
+                cache_data = pickle.load(f)
+            
+            logger.info(f"[v0] Loaded cached voice features for {username}")
+            return cache_data['features']
+        except Exception as e:
+            logger.error(f"[v0] Failed to load cached features: {e}")
+            return None
+    
+    def cache_embedding(self, username: str, embedding: np.ndarray) -> bool:
+        """Cache speaker embedding for offline operation"""
+        try:
+            cache_file = self.OFFLINE_CACHE_DIR / f"{username}_embedding.npy"
+            np.save(str(cache_file), embedding)
+            logger.info(f"[v0] Speaker embedding cached for {username}")
+            return True
+        except Exception as e:
+            logger.error(f"[v0] Failed to cache embedding: {e}")
+            return False
+    
+    def load_cached_embedding(self, username: str) -> np.ndarray:
+        """Load cached speaker embedding for offline verification"""
+        try:
+            cache_file = self.OFFLINE_CACHE_DIR / f"{username}_embedding.npy"
+            
+            if not cache_file.exists():
+                logger.warning(f"[v0] No cached embedding for {username}")
+                return None
+            
+            embedding = np.load(str(cache_file))
+            logger.info(f"[v0] Loaded cached embedding for {username}")
+            return embedding
+        except Exception as e:
+            logger.error(f"[v0] Failed to load cached embedding: {e}")
+            return None
     
     def get_spectral_rolloff(self, audio):
         """Compute spectral rolloff (high-frequency energy)"""

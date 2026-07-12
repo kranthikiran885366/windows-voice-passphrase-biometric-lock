@@ -26,6 +26,7 @@ from security.developer_failsafe import DeveloperFailsafeManager
 from security.audit_logger import AuditLogger
 from ai_models.model_inference import ModelInference
 from config.system_config import SystemConfig
+from config.offline_mode import OfflineModeManager
 
 # Configure enhanced logging with security focus
 logging.basicConfig(
@@ -244,6 +245,14 @@ def main():
         print(f"ERROR: Failed to load configuration")
         sys.exit(1)
     
+    # Initialize offline mode FIRST
+    try:
+        offline_manager = OfflineModeManager()
+        logger.info(f"[v0] Offline Mode Manager initialized - Mode: {offline_manager.get_mode()}")
+    except Exception as e:
+        logger.error(f"[v0] Failed to initialize offline mode: {type(e).__name__}")
+        offline_manager = None
+    
     # Initialize encryption and audit logging
     try:
         audit_logger = AuditLogger()
@@ -267,6 +276,7 @@ def main():
     print("SIVAJI SECURITY SYSTEM - AI Voice Biometric Authentication")
     print("="*70)
     print(f"Mode: {args.mode.upper()}")
+    print(f"Operation Mode: {offline_manager.get_mode() if offline_manager else 'UNKNOWN'}")
     print(f"Active Biometrics: {', '.join(config.get_active_biometrics())}")
     print("="*70 + "\n")
     
