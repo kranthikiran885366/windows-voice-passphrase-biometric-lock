@@ -1,14 +1,18 @@
 """
-Sivaji Security System - Main Entry Point (Enhanced with Developer Fail-Safe)
-Production-grade AI voice biometric authentication with multi-biometric support
+SIVAJI SECURITY SYSTEM - Bank-Level Voice Biometric Authentication
+Main Entry Point with Enterprise Security Hardening
 """
 
 import sys
 import json
 import argparse
 import logging
+import os
+import signal
+import threading
 from pathlib import Path
 from datetime import datetime
+import re
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent
@@ -23,45 +27,126 @@ from security.audit_logger import AuditLogger
 from ai_models.model_inference import ModelInference
 from config.system_config import SystemConfig
 
-# Configure logging
+# Configure enhanced logging with security focus
 logging.basicConfig(
     level=logging.INFO,
-    format='[%(asctime)s] %(levelname)s: %(message)s'
+    format='[%(asctime)s] %(levelname)s: %(message)s',
+    handlers=[
+        logging.FileHandler('logs/security_main.log', encoding='utf-8'),
+        logging.StreamHandler(sys.stdout)
+    ]
 )
 logger = logging.getLogger(__name__)
+logger.info("="*80)
+logger.info("SIVAJI SECURITY SYSTEM - BANK-LEVEL AUTHENTICATION")
+logger.info(f"Startup Time: {datetime.utcnow().isoformat()}")
+logger.info("="*80)
+
+
+def initialize_system_dirs():
+    """Ensure all required directories exist with proper permissions"""
+    directories = ['logs', 'data', 'enrollments', 'security/credentials']
+    
+    for dir_path in directories:
+        p = Path(dir_path)
+        p.mkdir(parents=True, exist_ok=True)
+        
+        # Verify directory is writable
+        if not os.access(dir_path, os.W_OK):
+            logger.error(f"[v0] CRITICAL: Directory not writable: {dir_path}")
+            return False
+        
+        # Set restrictive permissions on sensitive directories
+        if 'security' in dir_path or 'credentials' in dir_path:
+            os.chmod(dir_path, 0o700)
+            logger.info(f"[v0] Secured directory: {dir_path}")
+    
+    logger.info("[v0] System directories initialized successfully")
+    return True
+
+
+def validate_username(username):
+    """Validate username format (bank-level security)"""
+    if not username or len(username) < 3:
+        return False, "Username must be at least 3 characters"
+    if len(username) > 64:
+        return False, "Username must be at most 64 characters"
+    if not re.match(r'^[a-zA-Z0-9_.-]+$', username):
+        return False, "Username can only contain alphanumeric characters, underscores, dots, and hyphens"
+    return True, None
+
+
+def validate_failure_type(failure_type):
+    """Validate failure type to prevent injection attacks"""
+    valid_types = ['MICROPHONE_FAILURE', 'MODEL_CRASH', 'SYSTEM_ERROR', 'UNKNOWN_FAILURE']
+    if failure_type not in valid_types:
+        return False, f"Invalid failure type. Valid options: {', '.join(valid_types)}"
+    return True, None
+
+
+def signal_handler(signum, frame):
+    """Handle termination signals gracefully"""
+    logger.warning("[v0] System termination signal received")
+    print("\n[v0] Shutting down gracefully...")
+    sys.exit(0)
 
 
 class FailsafeDetector:
-    """Detect system failures that warrant fail-safe activation"""
+    """Detect system failures that warrant fail-safe activation (bank-level monitoring)"""
+    
+    MODEL_LOAD_TIMEOUT = 30  # seconds
     
     def __init__(self):
         self.failures = []
     
     def check_microphone(self) -> bool:
-        """Check microphone availability"""
+        """Check microphone availability with error details"""
         try:
             import pyaudio
             p = pyaudio.PyAudio()
+            device_count = p.get_device_count()
+            if device_count == 0:
+                raise RuntimeError("No audio input devices found")
             info = p.get_default_input_device_info()
             p.terminate()
             logger.info("[v0] Microphone check: OK")
             return True
         except Exception as e:
-            logger.error(f"[v0] Microphone check failed: {e}")
-            self.failures.append(('MICROPHONE_FAILURE', str(e)))
+            logger.error(f"[v0] Microphone check failed: {type(e).__name__}")
+            self.failures.append(('MICROPHONE_FAILURE', type(e).__name__))
             return False
     
     def check_voice_model(self) -> bool:
-        """Check voice model availability"""
-        try:
-            inference = ModelInference()
-            assert inference.model is not None
-            logger.info("[v0] Voice model check: OK")
-            return True
-        except Exception as e:
-            logger.error(f"[v0] Voice model check failed: {e}")
-            self.failures.append(('MODEL_CRASH', str(e)))
+        """Check voice model availability with timeout protection"""
+        result = [False]
+        error_msg = ['Model load timeout']
+        
+        def load_model():
+            try:
+                inference = ModelInference()
+                if inference.model is not None:
+                    result[0] = True
+                    error_msg[0] = None
+                    logger.info("[v0] Voice model check: OK")
+            except Exception as e:
+                error_msg[0] = type(e).__name__
+                logger.error(f"[v0] Voice model check failed: {type(e).__name__}")
+        
+        # Load model in thread with timeout
+        thread = threading.Thread(target=load_model, daemon=True)
+        thread.start()
+        thread.join(timeout=self.MODEL_LOAD_TIMEOUT)
+        
+        if thread.is_alive():
+            logger.error(f"[v0] Voice model loading timeout ({self.MODEL_LOAD_TIMEOUT}s)")
+            self.failures.append(('MODEL_CRASH', 'Timeout'))
             return False
+        
+        if not result[0]:
+            self.failures.append(('MODEL_CRASH', error_msg[0]))
+            return False
+        
+        return True
     
     def check_system(self) -> bool:
         """Check overall system health"""
@@ -77,10 +162,20 @@ class FailsafeDetector:
 
 
 def main():
-    """Main entry point for Sivaji Security System"""
+    """Main entry point for Sivaji Security System with bank-level security"""
+    
+    # Register signal handlers for graceful shutdown
+    signal.signal(signal.SIGTERM, signal_handler)
+    signal.signal(signal.SIGINT, signal_handler)
+    
+    # Initialize system directories FIRST
+    if not initialize_system_dirs():
+        logger.critical("[v0] CRITICAL: Failed to initialize system directories")
+        print("ERROR: System initialization failed")
+        sys.exit(1)
     
     parser = argparse.ArgumentParser(
-        description="Sivaji Security System - AI Voice Biometric Authentication"
+        description="Sivaji Security System - Bank-Level Voice Biometric Authentication"
     )
     parser.add_argument(
         "--mode",
@@ -123,19 +218,50 @@ def main():
     
     if args.debug:
         logging.getLogger().setLevel(logging.DEBUG)
+        logger.info("[v0] Debug mode enabled")
+    
+    # Validate inputs for security
+    if args.mode == "enroll":
+        is_valid, error_msg = validate_username(args.username)
+        if not is_valid:
+            logger.error(f"[v0] Invalid username: {error_msg}")
+            print(f"ERROR: {error_msg}")
+            sys.exit(1)
+    
+    # Validate config file path to prevent directory traversal
+    config_path = Path(args.config)
+    if ".." in str(config_path) or config_path.is_absolute():
+        logger.error("[v0] SECURITY: Attempted path traversal in config path")
+        print("ERROR: Invalid config path")
+        sys.exit(1)
     
     # Load system configuration
-    config = SystemConfig.load_from_file(args.config)
+    try:
+        config = SystemConfig.load_from_file(args.config)
+        logger.info("[v0] System configuration loaded")
+    except Exception as e:
+        logger.error(f"[v0] Failed to load configuration: {type(e).__name__}")
+        print(f"ERROR: Failed to load configuration")
+        sys.exit(1)
     
     # Initialize encryption and audit logging
-    encryption_manager = EncryptionManager()
-    audit_logger = AuditLogger()
-    
-    # Initialize developer fail-safe
-    failsafe = DeveloperFailsafeManager(
-        encryption_key=encryption_manager.get_encryption_key(),
-        audit_logger=audit_logger
-    )
+    try:
+        audit_logger = AuditLogger()
+        logger.info("[v0] Audit logger initialized")
+        
+        encryption_manager = EncryptionManager(audit_logger=audit_logger)
+        logger.info("[v0] Encryption manager initialized with bank-level security")
+        
+        # Initialize developer fail-safe
+        failsafe = DeveloperFailsafeManager(
+            encryption_key=encryption_manager.get_encryption_key(),
+            audit_logger=audit_logger
+        )
+        logger.info("[v0] Fail-safe manager initialized")
+    except Exception as e:
+        logger.critical(f"[v0] CRITICAL: Security initialization failed: {type(e).__name__}")
+        print("ERROR: Security system initialization failed")
+        sys.exit(1)
     
     print("\n" + "="*70)
     print("SIVAJI SECURITY SYSTEM - AI Voice Biometric Authentication")
@@ -161,20 +287,29 @@ def main():
             print("ERROR: Secrets don't match or too short (min 12 chars)")
     
     elif args.mode == "request-otk":
-        print("DEVELOPER ONE-TIME KEY REQUEST")
+        print("DEVELOPER ONE-TIME KEY REQUEST (BANK-LEVEL SECURED)")
         print("-" * 70)
         
         failure_type = args.failure_type or input("System failure type: ")
         
+        # Validate failure type
+        is_valid, error_msg = validate_failure_type(failure_type)
+        if not is_valid:
+            logger.error(f"[v0] SECURITY: Invalid failure type attempted: {failure_type}")
+            print(f"ERROR: {error_msg}")
+            sys.exit(1)
+        
         # Verify failsafe integrity
         is_ok, msg = failsafe.verify_failsafe_integrity()
         if not is_ok:
+            logger.error(f"[v0] SECURITY ALERT: Failsafe integrity check failed: {msg}")
             print(f"ERROR: {msg}")
-            return
+            sys.exit(1)
         
         # Detect system failure
         if failsafe.detect_system_failure(failure_type):
             otk = failsafe.generate_one_time_key(validity_minutes=15)
+            logger.info(f"[v0] One-time key generated for failure type: {failure_type}")
             print(f"\n✓ One-time key generated successfully!")
             print(f"  Key: {otk}")
             print(f"  Valid for: 15 minutes")
@@ -185,6 +320,7 @@ def main():
             print(f"  3. Press Ctrl+Alt+F12+D (physical confirmation)")
             print(f"  4. Enter the OTK above")
         else:
+            logger.warning(f"[v0] System failure not detected for type: {failure_type}")
             print("ERROR: System failure not detected or invalid type")
     
     elif args.mode == "check-failsafe-status":
