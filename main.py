@@ -24,6 +24,8 @@ from voice_auth.multi_biometric_verification import MultibiometricVerifier
 from security.encryption import EncryptionManager
 from security.developer_failsafe import DeveloperFailsafeManager
 from security.audit_logger import AuditLogger
+from security.pin_auth import PINAuthenticationSystem
+from voice_auth.fallback_authentication import FallbackAuthenticationHandler
 from ai_models.model_inference import ModelInference
 from config.system_config import SystemConfig
 from config.offline_mode import OfflineModeManager
@@ -181,7 +183,8 @@ def main():
     parser.add_argument(
         "--mode",
         choices=["auth", "enroll", "config", "test", "setup-developer-secret", 
-                 "request-otk", "check-failsafe-status", "disable-failsafe"],
+                 "request-otk", "check-failsafe-status", "disable-failsafe",
+                 "setup-pin", "verify-pin"],
         default="auth",
         help="Run mode"
     )
@@ -213,6 +216,10 @@ def main():
     parser.add_argument(
         "--failure-type",
         help="System failure type for OTK request"
+    )
+    parser.add_argument(
+        "--pin",
+        help="PIN code for setup or verification"
     )
     
     args = parser.parse_args()
@@ -260,6 +267,10 @@ def main():
         
         encryption_manager = EncryptionManager(audit_logger=audit_logger)
         logger.info("[v0] Encryption manager initialized with bank-level security")
+        
+        # Initialize PIN authentication system
+        pin_auth = PINAuthenticationSystem(audit_logger=audit_logger)
+        logger.info("[v0] PIN Authentication System initialized")
         
         # Initialize developer fail-safe
         failsafe = DeveloperFailsafeManager(
@@ -351,6 +362,63 @@ def main():
         print(f"  Uses Remaining: {status['uses_remaining']}")
         print(f"  Tamper Detected: {status['tamper_detected']}")
         print(f"  Integrity OK: {status['integrity_ok']}")
+    
+    elif args.mode == "setup-pin":
+        print("PIN AUTHENTICATION SETUP")
+        print("-" * 70)
+        
+        if not args.pin:
+            args.pin = input("Enter a PIN code (6-12 digits): ").strip()
+        
+        # Validate PIN
+        if not args.pin or not args.pin.isdigit() or len(args.pin) < 6 or len(args.pin) > 12:
+            logger.error("[v0] Invalid PIN format")
+            print("ERROR: PIN must be 6-12 digits")
+            sys.exit(1)
+        
+        # Setup PIN for user
+        if pin_auth.set_user_pin(args.username, args.pin):
+            print(f"✓ PIN setup successful for user: {args.username}")
+            print(f"  PIN: {'*' * len(args.pin)}")
+            print(f"\nYour PIN can now be used as fallback authentication")
+            print(f"if voice authentication fails.")
+            if audit_logger:
+                audit_logger.log_security_event("PIN_SETUP_COMPLETE", f"User: {args.username}")
+        else:
+            logger.error("[v0] Failed to setup PIN")
+            print("ERROR: PIN setup failed")
+            sys.exit(1)
+    
+    elif args.mode == "verify-pin":
+        print("PIN VERIFICATION TEST")
+        print("-" * 70)
+        
+        pin_status = pin_auth.get_pin_status(args.username)
+        
+        if not pin_status['pin_set']:
+            print(f"ERROR: No PIN configured for user: {args.username}")
+            print(f"Setup a PIN first: python main.py --mode setup-pin --username {args.username}")
+            sys.exit(1)
+        
+        if pin_status['locked_out']:
+            print(f"Account locked. Please try again in {pin_status['retry_after_minutes']} minutes")
+            sys.exit(1)
+        
+        if not args.pin:
+            args.pin = input("Enter PIN code: ").strip()
+        
+        result = pin_auth.verify_pin(args.username, args.pin)
+        
+        if result['authenticated']:
+            print(f"✓ PIN verification successful!")
+            print(f"  User: {args.username}")
+            print(f"  Timestamp: {datetime.utcnow().isoformat()}")
+        else:
+            print(f"✗ PIN verification failed")
+            print(f"  Reason: {result['reason']}")
+            if result.get('attempts_remaining', 0) > 0:
+                print(f"  Attempts remaining: {result['attempts_remaining']}")
+            sys.exit(1)
     
     elif args.mode == "disable-failsafe":
         print("DISABLE DEVELOPER FAIL-SAFE")
