@@ -89,24 +89,43 @@ def test_icon_is_bundled_and_multi_resolution():
 
 
 def test_qt_identity_and_window_icon():
-    pytest.importorskip("PyQt5")
+    import importlib.util
+    import subprocess
+    import sys
 
-    import os
+    assert importlib.util.find_spec("PyQt5") is not None, "PyQt5 is required"
 
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PyQt5.QtWidgets import QApplication, QWidget
+    # Run in a subprocess: importing PyQt5 adds its Qt5\bin directory to the
+    # Windows DLL search path, which can make a later torch import fail with
+    # WinError 1114 (c10.dll initialization). Isolating the Qt check keeps the
+    # rest of the suite (and the real ECAPA tests) in a clean process.
+    script = r"""
+import os
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt5.QtWidgets import QApplication, QWidget
+from config.branding import APP_NAME, PUBLISHER, VERSION
+from ui.icons import apply_app_identity, apply_window_icon
 
-    from ui.icons import apply_app_identity, apply_window_icon
+app = QApplication.instance() or QApplication([])
+icon = apply_app_identity(app)
+assert icon is not None and not icon.isNull()
+assert app.applicationName() == APP_NAME
+assert app.applicationVersion() == VERSION
+assert app.organizationName() == PUBLISHER
 
-    app = QApplication.instance() or QApplication([])
-    icon = apply_app_identity(app)
-    assert icon is not None and not icon.isNull()
-    assert app.applicationName() == APP_NAME
-    assert app.applicationVersion() == VERSION
-    assert app.organizationName() == PUBLISHER
-
-    window = QWidget()
-    apply_window_icon(window)
-    assert not window.windowIcon().isNull()
-    window.close()
+window = QWidget()
+apply_window_icon(window)
+assert not window.windowIcon().isNull()
+window.close()
+print("QT_IDENTITY_OK")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert "QT_IDENTITY_OK" in result.stdout
 
