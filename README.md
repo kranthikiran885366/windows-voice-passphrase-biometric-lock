@@ -19,6 +19,22 @@ DPAPI-protected key on Windows.
 
 ---
 
+## Project status
+
+| Measure | Value |
+| --- | --- |
+| Local v1 product (single Windows PC) | **~85% complete** |
+| Public commercial release | **~60–65% complete** |
+| Test suite | 57 passed, 1 skipped (POSIX-only) |
+| Version | 1.0.0 |
+
+The core path (voice capture → ECAPA verification → encrypted profile →
+lock screen) works end to end. What is still missing before a public
+commercial release: a code-signing certificate, a real-human FAR/FRR
+benchmark, a PyQt5 licensing decision, "VoxLock" trademark/domain clearance,
+and a git-history secret purge. The full breakdown and evidence are in
+[docs/STATUS.md](docs/STATUS.md).
+
 ## What is real in this build
 
 | Component | Implementation |
@@ -64,8 +80,8 @@ record five samples, optionally set a PIN, and enable sign-in autostart.
 ### Option B: from source
 
 ```powershell
-git clone <your-repo-url> "windows lock project"
-cd "windows lock project"
+git clone https://github.com/kranthikiran885366/windows-voice-passphrase-biometric-lock.git "voxlock"
+cd "voxlock"
 
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
