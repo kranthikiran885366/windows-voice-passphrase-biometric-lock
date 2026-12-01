@@ -133,11 +133,39 @@ If it was started by the Run key, there is no terminal; read
 - If you moved the project folder, reinstall autostart so the path is updated.
 - Check `logs/app.log` next to the project (or executable).
 
+## Windows blocked the app (Smart App Control / SmartScreen)
+
+If launch fails with **"An Application Control policy has blocked this file"**
+or a SmartScreen warning, the executable is unsigned.
+
+- Smart App Control (`on` or `evaluation`) blocks unsigned executables. Run
+  `python main.py doctor` (or `VoxLock.exe doctor`) to see the detected state.
+- Use a code-signed release for distribution. `scripts/sign_release.ps1` and
+  the release workflow sign with an OV/EV certificate when one is configured.
+- Running from source (`python main.py launch`) is not blocked by Smart App
+  Control because it uses the signed Python interpreter.
+- Do **not** turn Smart App Control off to work around a missing signature. It
+  is a system-wide, one-way change; signed builds are the correct fix.
+- For a build you made yourself, Windows Security → **App & browser control**
+  may offer an allow option. Verify the file hash first.
+
 ## Profiles stopped working after copying to another PC
 
 The master key is wrapped with DPAPI for the original Windows user. Copying
 `security/credentials/` to another account or machine makes profiles
-unreadable. Re-enroll on the target machine. This is intentional.
+unreadable. This is intentional.
+
+To move a profile to another PC, use the encrypted backup instead:
+
+```powershell
+# on the old PC
+python main.py backup --output D:\backups\voxlock.svlbak
+# on the new PC, after installing VoxLock
+python main.py restore --input D:\backups\voxlock.svlbak
+```
+
+The backup contains the unwrapped master key and is sealed with the passphrase
+you choose, so treat the file and passphrase as secrets.
 
 ## "Decryption failed" in the audit log
 

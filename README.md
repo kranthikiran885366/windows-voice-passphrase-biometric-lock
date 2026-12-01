@@ -25,7 +25,7 @@ DPAPI-protected key on Windows.
 | --- | --- |
 | Local v1 product (single Windows PC) | **~85% complete** |
 | Public commercial release | **~60–65% complete** |
-| Test suite | 57 passed, 1 skipped (POSIX-only) |
+| Test suite | 62 passed, 1 skipped (POSIX-only) |
 | Version | 1.0.0 |
 
 The core path (voice capture → ECAPA verification → encrypted profile →
@@ -51,6 +51,7 @@ and a git-history secret purge. The full breakdown and evidence are in
 | Kiosk | Low-level keyboard hook blocking Win/Alt+Tab/Alt+F4/Ctrl+Esc/Ctrl+Shift+Esc, taskbar hide |
 | Windows lock | `user32!LockWorkStation` after repeated failures |
 | Autostart | Per-user `HKCU\...\Run` entry, no admin required |
+| App identity | Multi-resolution icon (16-256 px) embedded in the exe, installer, shortcuts, and Qt windows; publisher/version metadata in the exe and installer |
 
 The old untrained Keras/TensorFlow model, face/iris models, cloud sync,
 notifications, and "quantum" claims are not part of the product path. Those
@@ -141,6 +142,37 @@ fails. Remove it with:
 python main.py uninstall-autostart
 ```
 
+## Use several profiles or PCs
+
+VoxLock is per Windows account and per PC. Each account gets its own
+encrypted profile, audit log, and autostart entry.
+
+```powershell
+python main.py users                      # list profiles on this PC
+python main.py enroll --user second-user  # add another profile
+python main.py auth --user second-user    # unlock as that profile
+```
+
+To move a profile to another PC, use the encrypted backup rather than copying
+`security/credentials/`:
+
+```powershell
+python main.py backup --output D:\backups\voxlock.svlbak
+# on the new PC
+python main.py restore --input D:\backups\voxlock.svlbak
+```
+
+The installer is per-user, needs no administrator rights, and targets 64-bit
+Windows 10/11. Run `VoxLock.exe doctor` on a new machine before enrolling.
+
+### Smart App Control and SmartScreen
+
+Builds are unsigned unless a signing certificate is configured. Smart App
+Control (`on` or `evaluation`) blocks unsigned executables with "An Application
+Control policy has blocked this file"; SmartScreen shows a warning. Use a
+signed release for distribution. Do not disable Smart App Control to work
+around a missing signature. `doctor` reports the detected state.
+
 ## Commands
 
 | Command | Purpose |
@@ -148,6 +180,8 @@ python main.py uninstall-autostart
 | `python main.py setup` | Prepare folders, key, and model |
 | `python main.py onboard` | Open the first-run GUI setup wizard |
 | `python main.py launch` | Wizard when no profile exists, otherwise the lock screen |
+| `python main.py users` | List voice profiles enrolled on this PC |
+| `python main.py about` | Print publisher, version, platform, and product scope |
 | `python main.py enroll --user NAME` | Enroll a voice profile |
 | `python main.py auth --user NAME` | Show the lock screen |
 | `python main.py guard --user NAME` | Autostart mode; locks Windows on failure |

@@ -27,10 +27,11 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
 | PIN fallback and lockout | 90% | PBKDF2-HMAC-SHA256, per-user salt, constant-time compare, persistent lockout. |
 | Storage and encryption | 90% | Fernet profiles, DPAPI-wrapped master key, atomic writes, tamper rejection, encrypted audit log. |
 | Backup, restore, key rotation | 90% | Passphrase-encrypted portable backup, staged rotation with rollback, tested. |
-| Windows integration | 85% | Per-user autostart, `LockWorkStation`, single-instance guard, kiosk keyboard hook and taskbar hiding. |
-| UI and accessibility | 85% | Lock screen, setup wizard, accessible names/descriptions, focus-visible styles; offscreen smoke tests pass. |
-| Packaging | 85% | PyInstaller one-folder build, Inno Setup per-user installer, packaged `doctor` validation. |
-| Automated tests | 85% | 57 passed, 1 skipped (POSIX-only). No hardware-in-the-loop or human-speaker tests in CI. |
+| Windows integration | 85% | Per-user autostart, `LockWorkStation`, single-instance guard, kiosk keyboard hook, taskbar hiding, Smart App Control detection. |
+| Multi-user and multi-PC | 80% | Per-account profiles, `users` command, per-user autostart, encrypted backup/restore for migration; no central management or fleet console. |
+| UI, branding, accessibility | 85% | Lock screen, setup wizard, multi-resolution icon in exe/installer/windows, publisher and version shown in the UI, accessible names/descriptions, focus-visible styles. |
+| Packaging | 85% | PyInstaller one-folder build with publisher/version metadata, per-user Inno Setup installer, packaged `doctor` validation in CI. |
+| Automated tests | 85% | 62 passed, 1 skipped (POSIX-only). No hardware-in-the-loop or human-speaker tests in CI. |
 | Documentation, privacy, support | 90% | README, architecture, security, privacy, deployment, support, troubleshooting, release guide. |
 | **Overall as a local v1 product** | **~85%** | Usable end to end on one Windows PC. |
 | **Overall as a public commercial release** | **~60–65%** | See blockers below. |
@@ -46,13 +47,22 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
 - Packaged builds are smoke-tested with
   `VoxLock.exe doctor --load-model --skip-hardware` during release; the check
   loads the bundled ECAPA model before artifacts are published.
-- Full test suite: 57 passed, 1 skipped.
+- The built `VoxLock.exe` carries `CompanyName=VoxLock Labs`,
+  `ProductName=VoxLock`, `FileVersion=1.0.0.0`, and
+  `OriginalFilename=VoxLock.exe`; the Inno Setup installer compiles with the
+  matching publisher and `VersionInfo*` fields.
+- The application icon is a multi-resolution ICO (16-256 px) and is embedded in
+  the executable and installer, applied to Qt windows, and covered by tests.
+- Full test suite: 62 passed, 1 skipped (POSIX-only).
 
 ## Known gaps before a public commercial release
 
 1. **Code signing.** Builds are unsigned. SmartScreen warns and Smart App
-   Control may block them. Requires an OV/EV certificate or Azure Trusted
-   Signing.
+   Control may block them. On the development PC, Smart App Control (`on`)
+   blocked the locally built `VoxLock.exe` with "An Application Control policy
+   has blocked this file", so packaged validation runs in CI or on a machine
+   without that policy. Requires an OV/EV certificate or Azure Trusted
+   Signing. `doctor` reports the detected Smart App Control state.
 2. **Human accuracy benchmark.** Accuracy has only been measured with
    synthesized speech and one microphone. Run `evaluate` with real speakers
    before publishing FAR/FRR claims.

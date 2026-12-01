@@ -35,9 +35,11 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from config.branding import APP_NAME, PUBLISHER, VERSION
 from config.system_config import SystemConfig
 from security.pin_auth import PINAuthenticationSystem
 from security.profile_store import validate_username
+from ui.icons import apply_app_identity, apply_window_icon
 from ui.styles import STYLESHEET
 from voice_auth.audio_capture import (
     AudioCapture,
@@ -206,13 +208,13 @@ class SetupWizard(QWidget):
         card_layout.setContentsMargins(30, 26, 30, 24)
         card_layout.setSpacing(14)
 
-        brand = QLabel("VoxLock")
+        brand = QLabel(APP_NAME)
         brand.setObjectName("brand")
         subtitle = QLabel("FIRST-RUN SETUP")
         subtitle.setObjectName("subtitle")
-        publisher = QLabel("VoxLock Labs")
+        publisher = QLabel(f"{PUBLISHER} · v{VERSION}")
         publisher.setObjectName("hint")
-        publisher.setAccessibleName("Publisher: VoxLock Labs")
+        publisher.setAccessibleName(f"Publisher: {PUBLISHER}, version {VERSION}")
         card_layout.addWidget(brand)
         card_layout.addWidget(subtitle)
         card_layout.addWidget(publisher)
@@ -734,7 +736,9 @@ def run_setup_wizard(
 ) -> int:
     """Show the first-run wizard and return an exit code."""
     app = QApplication.instance() or QApplication([sys.argv[0]])
+    apply_app_identity(app)
     wizard = SetupWizard(config=config, username=username, device=device)
+    apply_window_icon(wizard)
     wizard.show()
     app.exec_()
     return wizard.exit_code

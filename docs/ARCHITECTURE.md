@@ -61,6 +61,7 @@ After `max_failed_attempts` failures the lock screen records a lockout, calls
 | Path | Responsibility |
 | --- | --- |
 | `main.py` | CLI, setup, diagnostics, GUI launch, autostart |
+| `config/branding.py` | Product name, publisher, version, copyright, icon path |
 | `config/system_config.py` | Typed configuration with forward-compatible loading |
 | `config/system_config.json` | Default settings |
 | `security/encryption.py` | Fernet key lifecycle, DPAPI wrapping, tamper detection |
@@ -78,6 +79,7 @@ After `max_failed_attempts` failures the lock screen records a lockout, calls
 | `voice_auth/verification_pipeline.py` | One-shot verification and mic capture |
 | `ui/lockscreen.py` | Lock window, workers, PIN mode, lockout UI |
 | `ui/setup_wizard.py` | First-run GUI enrollment, PIN, and autostart |
+| `ui/icons.py` | Qt application identity and window icon |
 | `ui/styles.py` | Qt stylesheet |
 | `windows/kiosk.py` | Low-level keyboard hook, taskbar hide/restore |
 | `windows/windows_integration.py` | `LockWorkStation`, HKCU autostart, mutex, diagnostics |

@@ -219,3 +219,28 @@ If the user is locked out:
   `llvmlite` DLLs. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 - Do not deploy this as the only barrier on a shared or high-value machine.
   Pair it with Windows account policy, BitLocker, and Windows Hello.
+
+## 13. Multiple users and multiple PCs
+
+VoxLock is per Windows account and per PC by design. There is no central
+account system and no cloud sync.
+
+- Each Windows user has a separate `HKCU` autostart entry, a separate audit
+  log, and separate encrypted profiles. Install and enroll once per account.
+- `VoxLock.exe users` lists the voice profiles enrolled on the current
+  machine and whether each has a PIN fallback.
+- `VoxLock.exe enroll --user NAME` adds another profile to the same PC; the
+  lock screen, `auth --user NAME`, and `install-autostart --user NAME` select
+  one profile.
+- The installer is per-user and needs no administrator rights, so any standard
+  account on a shared PC can install it under
+  `%LOCALAPPDATA%\Programs\VoxLock`.
+- To move a profile to a new PC, use `backup` and `restore`, not a raw copy of
+  `security/credentials/`. The master key is DPAPI-wrapped to the original
+  Windows account.
+- For a fleet, install the same signed `VoxLock-<version>-setup.exe` on each
+  x64 Windows 10/11 machine and enroll locally. Voice enrollment depends on
+  the microphone and room, so profiles should not be cloned across devices.
+- The packaged build targets 64-bit Windows. Run `VoxLock.exe doctor` on a new
+  machine to confirm the model, encryption key, microphone, and Smart App
+  Control state before enrolling.

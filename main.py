@@ -32,10 +32,16 @@ else:
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from config.branding import (  # noqa: E402  (path setup must run first)
+    APP_NAME,
+    COPYRIGHT,
+    PUBLISHER,
+    REPOSITORY_URL,
+    SCOPE,
+    VERSION,
+)
+
 DEFAULT_CONFIG = "config/system_config.json"
-APP_NAME = "VoxLock"
-PUBLISHER = "VoxLock Labs"
-VERSION = "1.0.0"
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_DENIED = 2
@@ -488,10 +494,14 @@ def cmd_verify_file(args) -> int:
 
 
 def cmd_doctor(args) -> int:
+    import platform
+
     from voice_auth.embedding_engine import DEFAULT_MODEL_DIR
 
-    println("VoxLock diagnostics")
+    println(f"{APP_NAME} {VERSION} diagnostics ({PUBLISHER})")
     println("=" * 60)
+    println(f"[INFO] OS: {platform.platform()} ({platform.machine()})")
+    println(f"[INFO] Python: {sys.version.split()[0]} ({sys.executable})")
     failures = 0
 
     def report(name: str, ok: bool, detail: str = "") -> None:
@@ -500,6 +510,7 @@ def cmd_doctor(args) -> int:
         println(f"[{'PASS' if ok else 'FAIL'}] {name}" + (f": {detail}" if detail else ""))
 
     report("Python >= 3.10", sys.version_info >= (3, 10), sys.version.split()[0])
+    report("64-bit Python", sys.maxsize > 2**32, platform.machine())
 
     for module in ("numpy", "librosa", "soundfile", "sounddevice", "torch", "speechbrain", "cryptography", "PyQt5"):
         try:
@@ -556,6 +567,20 @@ def cmd_doctor(args) -> int:
         println(f"[INFO] Project root: {PROJECT_ROOT}")
     except Exception as exc:
         report("Windows integration", False, str(exc))
+
+    try:
+        from windows.windows_integration import smart_app_control_state
+
+        sac = smart_app_control_state()
+        if sac in {"on", "evaluation"}:
+            println(
+                f"[WARN] Smart App Control: {sac} - unsigned builds may be blocked. "
+                "Use a signed release or allow the app in Windows Security."
+            )
+        else:
+            println(f"[INFO] Smart App Control: {sac}")
+    except Exception as exc:
+        println(f"[INFO] Smart App Control: unknown ({exc})")
 
     users = _enrolled_users()
     println(
@@ -881,6 +906,51 @@ def cmd_support_bundle(args) -> int:
     return EXIT_OK
 
 
+def cmd_about(args) -> int:
+    import platform
+
+    println(f"{APP_NAME} {VERSION}")
+    println(f"Publisher : {PUBLISHER}")
+    println(f"Copyright : {COPYRIGHT}")
+    println(f"Platform  : {platform.system()} {platform.release()} ({platform.machine()})")
+    println(f"Python    : {sys.version.split()[0]}")
+    println(f"Repository: {REPOSITORY_URL}")
+    println("")
+    println(SCOPE)
+    return EXIT_OK
+
+
+def cmd_users(args) -> int:
+    users = _enrolled_users()
+    if not users:
+        println("No voice profiles are enrolled on this PC.")
+        println("Run `onboard` to create one, or `restore --input FILE` to import a backup.")
+        return EXIT_OK
+
+    try:
+        from security.pin_auth import PINAuthenticationSystem
+
+        pins = PINAuthenticationSystem()
+    except Exception:
+        pins = None
+
+    println(f"Voice profiles on this PC ({len(users)}):")
+    for name in users:
+        has_pin = False
+        if pins is not None:
+            try:
+                has_pin = pins.has_pin(name)
+            except Exception:
+                has_pin = False
+        println(f"  {name} - PIN fallback: {'set' if has_pin else 'not set'}")
+
+    println("")
+    println("Each Windows account has its own profiles, autostart entry, and audit log.")
+    println("Use `auth --user NAME` to unlock this PC as that profile.")
+    println("Use `backup` and `restore` to move a profile to another PC.")
+    return EXIT_OK
+
+
 def cmd_version(args) -> int:
     println(f"{APP_NAME} {VERSION}")
     println(f"Publisher: {PUBLISHER}")
@@ -1044,6 +1114,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     add("version", cmd_version, "print version information")
+    add("about", cmd_about, "print publisher, version, platform, and product scope")
+    add("users", cmd_users, "list voice profiles enrolled on this PC")
 
     return parser
 

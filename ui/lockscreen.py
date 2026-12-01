@@ -35,10 +35,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from config.branding import APP_NAME, PUBLISHER, SCOPE, VERSION
 from config.system_config import SystemConfig
 from security.audit_logger import AuditLogger
 from security.lockout_manager import LockoutManager
 from security.pin_auth import PINAuthenticationSystem
+from ui.icons import apply_app_identity, apply_window_icon
 from ui.styles import STYLESHEET
 from voice_auth.verification_pipeline import VerificationPipeline
 from windows.kiosk import KioskController
@@ -269,6 +271,13 @@ class MainLockscreen(QMainWindow):
         )
         footer.setObjectName("hint")
         card_layout.addWidget(footer)
+
+        product_footer = QLabel(f"{APP_NAME} {VERSION} · {PUBLISHER}")
+        product_footer.setObjectName("hint")
+        product_footer.setAlignment(Qt.AlignRight)
+        product_footer.setAccessibleName(f"Publisher: {PUBLISHER}")
+        product_footer.setToolTip(SCOPE)
+        card_layout.addWidget(product_footer)
 
         row = QHBoxLayout()
         row.addStretch(1)
@@ -601,7 +610,9 @@ def run_lockscreen(
 ) -> int:
     # Pass only the program name so Qt does not try to interpret our CLI flags.
     app = QApplication.instance() or QApplication([sys.argv[0]])
+    apply_app_identity(app)
     window = MainLockscreen(username=username, config=config, kiosk=kiosk, device=device)
+    apply_window_icon(window)
     window.show()
     app.exec_()
     return window.exit_code

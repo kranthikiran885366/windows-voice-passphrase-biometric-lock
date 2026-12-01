@@ -14,6 +14,7 @@
 #define AppPublisher "VoxLock Labs"
 #define AppExeName "VoxLock.exe"
 #define AppId "{{6D2F3C2A-9A47-4E2B-8B0B-7C5B0F5A9D11}"
+#define RepoURL "https://github.com/kranthikiran885366/windows-voice-passphrase-biometric-lock"
 
 [Setup]
 AppId={#AppId}
@@ -21,6 +22,10 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+AppPublisherURL={#RepoURL}
+AppSupportURL={#RepoURL}/issues
+AppUpdatesURL={#RepoURL}/releases
+AppCopyright=Copyright (c) 2026 VoxLock Labs. All rights reserved.
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -31,8 +36,10 @@ DefaultDirName={localappdata}\Programs\VoxLock
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+SetupLogging=yes
 OutputDir=..\dist\installer
 OutputBaseFilename=VoxLock-{#AppVersion}-setup
 SetupIconFile=..\windows\app_icon.ico

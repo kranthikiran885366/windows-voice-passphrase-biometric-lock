@@ -16,9 +16,11 @@ contains the optional dependencies for the experimental modules.
 ```
 main.py                     CLI and GUI launcher
 config/                     dataclass configuration + JSON defaults
+config/branding.py          product name, publisher, version, icon path
 security/                   encryption, profiles, PIN, audit, lockout
 voice_auth/                 capture, embedding, liveness, pipelines
 ui/                         PyQt5 lock screen and stylesheet
+ui/icons.py                 Qt identity and window icon helpers
 windows/                    kiosk hook, LockWorkStation, autostart, mutex
 tests/                      pytest suite
 docs/                       current documentation
@@ -31,6 +33,8 @@ voxlock.spec                 PyInstaller spec
 ```powershell
 python main.py doctor
 python main.py devices
+python main.py users
+python main.py about
 python main.py enroll --user dev
 python main.py auth --user dev
 python main.py verify-file --user dev --file sample.wav
@@ -57,6 +61,7 @@ What the suite covers:
 | `test_profile_store.py` | Encryption at rest, atomic save, tamper rejection, username validation |
 | `test_config.py` | Defaults, round-trip, unknown-key tolerance |
 | `test_embedding.py` | Cosine math, calibration, quality gates, liveness, real ECAPA end-to-end |
+| `test_branding.py` | Publisher/version metadata in the exe resource, installer, and pyproject; icon; Qt identity |
 
 Tests run in temporary directories, so the developer's real master key,
 profiles, and lockout state are never touched. The end-to-end test synthesizes
@@ -116,9 +121,14 @@ The spec:
 - ships SpeechBrain as loose `.py` files (`module_collection_mode`), because its
   `__init__.py` scans its own package directories and fails inside a PYZ archive;
 - embeds publisher and version metadata from `windows/version_info.txt`
-  (`EXE(version=...)`);
+  (`EXE(version=...)`), and the multi-resolution `windows/app_icon.ico`;
 - produces a one-folder build with `contents_directory="."`, so writable state
   is created next to the executable.
+
+Product name, publisher, version, copyright, repository URL, and the icon path
+live in `config/branding.py`. `tests/test_branding.py` fails if
+`windows/version_info.txt`, `installer/VoxLock.iss`, or `pyproject.toml` drift
+from those values.
 
 The executable is windowed (`console=False`). It attaches to the terminal it was
 launched from, so `.\VoxLock.exe doctor` prints normally; when started

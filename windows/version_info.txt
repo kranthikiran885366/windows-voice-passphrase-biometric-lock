@@ -1,6 +1,7 @@
 # PyInstaller version resource for VoxLock.exe.
 # Passed to EXE(version=...) in voxlock.spec. Keep the version in sync with
-# main.py, pyproject.toml, and installer/VoxLock.iss.
+# config/branding.py, pyproject.toml, and installer/VoxLock.iss.
+# tests/test_branding.py enforces this.
 
 VSVersionInfo(
     ffi=FixedFileInfo(
