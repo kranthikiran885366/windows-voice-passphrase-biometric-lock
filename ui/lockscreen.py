@@ -1,425 +1,607 @@
 """
-Main Lockscreen UI - Security System
-Full-screen authentication interface with voice input
+Production lock screen.
+
+Responsibilities:
+* Show whether a voice profile is available.
+* Record real microphone audio and verify it against the enrolled profile.
+* Offer the PIN fallback.
+* Apply lockout policy and, when configured, lock the Windows session after
+  repeated failures.
+* Enforce the kiosk (optional) and never accept a window close as a successful
+  authentication.
 """
 
-import sys
-import random
-from pathlib import Path
-from PyQt5.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QLabel, QPushButton,
-    QHBoxLayout, QSpacerItem, QSizePolicy
-)
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QRect
-from PyQt5.QtGui import QFont, QColor, QPixmap
-import numpy as np
-from datetime import datetime
+from __future__ import annotations
 
-from ui.styles import STYLESHEET, COLORS
-from ui.waveform_animation import WaveformWidget
-from ui.avatar_system import Avatar3DWidget
-from voice_auth.verification_pipeline import VerificationPipeline
-from security.lockout_manager import LockoutManager
+import random
+import sys
+import threading
+from datetime import datetime
+from typing import Optional
+
+from PyQt5.QtCore import QObject, QRegularExpression, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QRegularExpressionValidator
+from PyQt5.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from config.system_config import SystemConfig
 from security.audit_logger import AuditLogger
-from voice_bot.tts_engine import TTS
-from security.threat_detection import ThreatDetectionEngine
-from security.notification_system import NotificationSystem
-from voice_auth.passive_authentication import PassiveAuthenticationMonitor
-from security.developer_failsafe import DeveloperFailsafeManager  # Import DeveloperFailsafeManager
+from security.lockout_manager import LockoutManager
+from security.pin_auth import PINAuthenticationSystem
+from ui.styles import STYLESHEET
+from voice_auth.verification_pipeline import VerificationPipeline
+from windows.kiosk import KioskController
+from windows.windows_integration import WindowsIntegration
+
+AUTH_SENTENCES = [
+    "The quick brown fox jumps over the lazy dog near the river bank.",
+    "Please unlock this computer with my voice and my identity.",
+    "Security starts with a clear and natural speaking voice.",
+    "I am the authorized user of this Windows device.",
+    "My voice is my password and my identity is verified.",
+    "The system should grant access only to the enrolled speaker.",
+]
+
+
+class VerificationWorker(QObject):
+    level = pyqtSignal(float)
+    finished = pyqtSignal(dict)
+
+    def __init__(self, verifier: VerificationPipeline) -> None:
+        super().__init__()
+        self.verifier = verifier
+        self._stop = threading.Event()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def run(self) -> None:
+        try:
+            result = self.verifier.verify_from_mic(
+                level_callback=self._on_level, stop_event=self._stop
+            )
+        except Exception as exc:
+            result = {
+                "authenticated": False,
+                "confidence": 0.0,
+                "similarity_score": 0.0,
+                "liveness_score": 0.0,
+                "threshold": 0.0,
+                "reason": f"Verification failed: {exc}",
+                "details": {"status": "ERROR"},
+            }
+        self.finished.emit(result)
+
+    def _on_level(self, rms: float, peak: float) -> None:
+        # Map a typical speech RMS into a 0..1 meter.
+        self.level.emit(max(0.0, min(1.0, rms * 7.0)))
+
+
+class ModelWarmupWorker(QObject):
+    finished = pyqtSignal(bool, str)
+
+    def __init__(self, verifier: VerificationPipeline) -> None:
+        super().__init__()
+        self.verifier = verifier
+
+    def run(self) -> None:
+        try:
+            self.verifier.embedder.load()
+            self.finished.emit(True, "")
+        except Exception as exc:
+            self.finished.emit(False, str(exc))
 
 
 class MainLockscreen(QMainWindow):
-    """Main authentication lockscreen with multi-biometric support"""
-    
-    # Authentication sentences
-    AUTH_SENTENCES = [
-        "The quick brown fox jumps over the lazy dog",
-        "This is the most advanced security system ever created",
-        "My voice is my password and my identity",
-        "Authentication complete and system is now accessible",
-        "Unauthorized users will be denied immediate access",
-        "Voice biometric authentication is the future of security",
-        "This system protects against unauthorized access attempts",
-        "Speak clearly and naturally for best results",
-    ]
-    
-    def __init__(self, enable_face=False, enable_iris=False, failsafe_manager=None):
+    """Full-screen voice lock with PIN fallback."""
+
+    def __init__(
+        self,
+        username: str = "authorized_user",
+        config: Optional[SystemConfig] = None,
+        kiosk: bool = True,
+        device: Optional[int] = None,
+    ) -> None:
         super().__init__()
-        
-        # Security systems
-        self.verifier = VerificationPipeline()
-        self.lockout = LockoutManager()
+        self.username = username
+        self.config = config or SystemConfig.defaults()
+        self.device = device
+        self.kiosk_enabled = bool(kiosk and self.config.ui.kiosk)
+
+        self.verifier = VerificationPipeline(
+            username=username, config=self.config, device=device
+        )
         self.audit = AuditLogger()
-        self.tts = TTS()
-        self.threat_detector = ThreatDetectionEngine()
-        self.notification_system = NotificationSystem()
-        self.passive_auth = PassiveAuthenticationMonitor()
-        self.failsafe_manager = failsafe_manager  # Added fail-safe manager parameter
-        
-        # Biometric options
-        self.enable_face = enable_face
-        self.enable_iris = enable_iris
-        
-        # State
-        self.username = "authorized_user"
-        self.is_authenticated = False
-        self.is_recording = False
-        self.current_sentence = ""
-        self.failed_attempts = 0
-        self.max_attempts = 3
-        self.failsafe_active = False  # Track fail-safe state
-        
-        # Setup UI
-        self.setWindowTitle("Windows Locker")
+        self.lockout = LockoutManager(
+            max_attempts=self.config.security.max_failed_attempts,
+            lockout_duration_minutes=self.config.security.lockout_duration_minutes,
+        )
+        self.pins = PINAuthenticationSystem(audit_logger=self.audit)
+        self.windows = WindowsIntegration()
+        self.kiosk_controller = KioskController(
+            hide_taskbar=self.config.ui.hide_taskbar
+        )
+
+        self.exit_code = 2
+        self.authenticated = False
+        self._closing = False
+        self._recording = False
+        self._thread: Optional[QThread] = None
+        self._worker: Optional[VerificationWorker] = None
+        self._warmup_thread: Optional[QThread] = None
+        self._warmup_worker: Optional[ModelWarmupWorker] = None
+        self._attempts = 0
+        self._model_ready = False
+        self._pin_mode = False
+
+        self.setWindowTitle(self.config.ui.brand_name)
         self.setStyleSheet(STYLESHEET)
-        self.setup_ui()
-        
-        # Make window full-screen and non-resizable
-        self.setGeometry(0, 0, QApplication.primaryScreen().size().width(),
-                        QApplication.primaryScreen().size().height())
-        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        
-        # Disable Alt+Tab and system keys
-        self.disable_system_keys()
-        
-        # Start authentication UI
-        self.show_authentication_screen()
-    
-    def setup_ui(self):
-        """Setup main UI layout with optional avatar and modern glass panel"""
-        central = QWidget()
-        self.setCentralWidget(central)
+        self._build_ui()
 
-        main_layout = QHBoxLayout()
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
+        screen = QApplication.primaryScreen().size()
+        self.setGeometry(0, 0, screen.width(), screen.height())
+        flags = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
+        self.setObjectName("root")
 
-        # Left side: Avatar (optional)
-        left_layout = QVBoxLayout()
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(0)
-        self.avatar = Avatar3DWidget()
-        self.avatar.setMinimumSize(400, 600)
-        left_layout.addStretch()
-        left_layout.addWidget(self.avatar, alignment=Qt.AlignCenter)
-        left_layout.addStretch()
-        main_layout.addLayout(left_layout, 1)
+        self._topmost_timer = QTimer(self)
+        self._topmost_timer.timeout.connect(self._keep_on_top)
+        self._topmost_timer.start(2000)
 
-        # Right side: Authentication UI in a glassmorphism panel
-        right_outer_layout = QVBoxLayout()
-        right_outer_layout.setContentsMargins(0, 0, 0, 0)
-        right_outer_layout.setSpacing(0)
-        right_outer_layout.addStretch()
+        self._refresh_initial_state()
+        if self.voice_button.isEnabled():
+            self.voice_button.setFocus()
+        elif self.pin_input.isEnabled():
+            self.pin_input.setFocus()
+        if self.kiosk_enabled:
+            QTimer.singleShot(0, self._start_kiosk)
+        QTimer.singleShot(200, self._start_warmup)
 
-        glass_panel = QWidget()
-        glass_panel.setObjectName("glassPanel")
-        glass_panel.setProperty("class", "glass-panel")
-        panel_layout = QVBoxLayout()
-        panel_layout.setSpacing(18)
-        panel_layout.setContentsMargins(40, 40, 40, 40)
+    # ------------------------------------------------------------------
+    # UI construction
+    # ------------------------------------------------------------------
+    def _build_ui(self) -> None:
+        root = QWidget()
+        root.setObjectName("root")
+        self.setCentralWidget(root)
 
-        # Title
-        title = QLabel("Windows Locker")
-        title.setObjectName("titleLabel")
-        title.setAlignment(Qt.AlignCenter)
-        panel_layout.addWidget(title)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(48, 36, 48, 36)
+        outer.addStretch(1)
 
-        # Subtitle
-        subtitle = QLabel("VOICE BIOMETRIC AUTHENTICATION")
-        subtitle.setFont(QFont("Arial", 16, QFont.Bold))
-        subtitle.setStyleSheet("color: #7c3aed; letter-spacing: 2px; margin-bottom: 8px;")
-        subtitle.setAlignment(Qt.AlignCenter)
-        panel_layout.addWidget(subtitle)
+        card = QFrame()
+        card.setObjectName("card")
+        card.setMaximumWidth(560)
+        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(36, 32, 36, 32)
+        card_layout.setSpacing(14)
 
-        # Status label
-        self.status_label = QLabel("INITIALIZING SYSTEM...")
-        self.status_label.setObjectName("statusLabel")
-        self.status_label.setAlignment(Qt.AlignCenter)
-        panel_layout.addWidget(self.status_label)
+        brand_row = QHBoxLayout()
+        brand = QLabel(self.config.ui.brand_name)
+        brand.setObjectName("brand")
+        subtitle = QLabel("VOICE SECURITY")
+        subtitle.setObjectName("subtitle")
+        brand_row.addWidget(brand)
+        brand_row.addStretch(1)
+        brand_row.addWidget(subtitle)
+        card_layout.addLayout(brand_row)
 
-        # Sentence to speak
-        self.sentence_label = QLabel()
-        self.sentence_label.setObjectName("sentenceLabel")
-        self.sentence_label.setAlignment(Qt.AlignCenter)
-        self.sentence_label.setWordWrap(True)
-        panel_layout.addWidget(self.sentence_label)
+        divider = QFrame()
+        divider.setObjectName("divider")
+        divider.setFrameShape(QFrame.HLine)
+        card_layout.addWidget(divider)
 
-        # Waveform visualization
-        self.waveform = WaveformWidget()
-        panel_layout.addWidget(self.waveform)
+        self.status_label = QLabel("Locked")
+        self.status_label.setObjectName("status")
+        self.status_label.setAlignment(Qt.AlignLeft)
+        self.status_label.setAccessibleName("Status")
+        card_layout.addWidget(self.status_label)
 
-        # Confidence display
-        self.confidence_label = QLabel()
-        self.confidence_label.setObjectName("statusIndicator")
-        self.confidence_label.setAlignment(Qt.AlignCenter)
-        panel_layout.addWidget(self.confidence_label)
+        self.hint_label = QLabel("Authenticate to access this Windows session.")
+        self.hint_label.setObjectName("hint")
+        self.hint_label.setWordWrap(True)
+        card_layout.addWidget(self.hint_label)
 
-        # Microphone indicator
-        self.mic_label = QLabel("🎤")
-        self.mic_label.setObjectName("micLabel")
-        self.mic_label.setAlignment(Qt.AlignCenter)
-        panel_layout.addWidget(self.mic_label)
+        self.prompt_label = QLabel()
+        self.prompt_label.setObjectName("prompt")
+        self.prompt_label.setWordWrap(True)
+        self.prompt_label.setTextInteractionFlags(Qt.NoTextInteraction)
+        self.prompt_label.setAccessibleName("Phrase to read")
+        card_layout.addWidget(self.prompt_label)
 
-        # Message
-        self.message_label = QLabel()
-        self.message_label.setObjectName("messageLabel")
-        self.message_label.setAlignment(Qt.AlignCenter)
-        panel_layout.addWidget(self.message_label)
+        self.level_bar = QProgressBar()
+        self.level_bar.setObjectName("micLevel")
+        self.level_bar.setRange(0, 100)
+        self.level_bar.setValue(0)
+        self.level_bar.setTextVisible(False)
+        self.level_bar.setFixedHeight(10)
+        self.level_bar.setAccessibleName("Microphone level")
+        card_layout.addWidget(self.level_bar)
 
-        # Buttons
-        button_layout = QHBoxLayout()
-        button_layout.addStretch()
-        self.start_button = QPushButton("START AUTHENTICATION")
-        self.start_button.setFont(QFont("Arial", 16, QFont.Bold))
-        self.start_button.clicked.connect(self.start_authentication)
-        button_layout.addWidget(self.start_button)
-        button_layout.addStretch()
-        panel_layout.addLayout(button_layout)
+        self.voice_button = QPushButton("Unlock with voice")
+        self.voice_button.setMinimumHeight(44)
+        self.voice_button.setAccessibleName("Unlock with voice")
+        self.voice_button.setAccessibleDescription(
+            "Records a short phrase and compares it with the enrolled voice profile"
+        )
+        self.voice_button.clicked.connect(self.start_voice)
+        card_layout.addWidget(self.voice_button)
 
-        # Threat level
-        self.threat_level_label = QLabel("THREAT: LOW")
-        self.threat_level_label.setFont(QFont("Arial", 12, QFont.Bold))
-        self.threat_level_label.setStyleSheet("color: #00ff66; margin-top: 8px;")
-        self.threat_level_label.setAlignment(Qt.AlignCenter)
-        panel_layout.addWidget(self.threat_level_label)
+        pin_row = QHBoxLayout()
+        self.pin_input = QLineEdit()
+        self.pin_input.setEchoMode(QLineEdit.Password)
+        self.pin_input.setPlaceholderText("PIN")
+        self.pin_input.setMaxLength(12)
+        self.pin_input.setAccessibleName("PIN")
+        self.pin_input.setAccessibleDescription("6 to 12 digit fallback PIN")
+        self.pin_input.setValidator(
+            QRegularExpressionValidator(QRegularExpression(r"\d{0,12}"))
+        )
+        self.pin_input.returnPressed.connect(self.submit_pin)
+        self.pin_button = QPushButton("Use PIN")
+        self.pin_button.setObjectName("secondary")
+        self.pin_button.setAccessibleName("Use PIN fallback")
+        self.pin_button.clicked.connect(self.toggle_pin)
+        pin_row.addWidget(self.pin_input, 2)
+        pin_row.addWidget(self.pin_button, 1)
+        card_layout.addLayout(pin_row)
+        self.pin_input.hide()
 
-        glass_panel.setLayout(panel_layout)
-        right_outer_layout.addWidget(glass_panel, alignment=Qt.AlignCenter)
-        right_outer_layout.addStretch()
+        self.attempts_label = QLabel()
+        self.attempts_label.setObjectName("attempts")
+        self.attempts_label.setWordWrap(True)
+        card_layout.addWidget(self.attempts_label)
 
-        main_layout.addLayout(right_outer_layout, 1)
-        central.setLayout(main_layout)
+        footer = QLabel(
+            f"Signed in as {self.username} · {datetime.now().strftime('%A, %d %B %Y')}"
+        )
+        footer.setObjectName("hint")
+        card_layout.addWidget(footer)
 
-        # Timer for voice recording simulation
-        self.record_timer = QTimer()
-        self.record_timer.timeout.connect(self.simulate_voice_capture)
-    
-    def show_authentication_screen(self):
-        """Display authentication UI"""
-        self.status_label.setText("VOICE AUTHENTICATION REQUIRED")
-        self.current_sentence = random.choice(self.AUTH_SENTENCES)
-        self.sentence_label.setText(f'Speak: "{self.current_sentence}"')
-        self.message_label.setText("Click START AUTHENTICATION and speak the sentence above")
-        self.confidence_label.setText("")
-        self.start_button.show()
-        self.start_button.setEnabled(True)
-        self.is_authenticated = False
-        
-        # Reset avatar state
-        if hasattr(self, 'avatar'):
-            self.avatar.set_state("idle")
-    
-    def start_authentication(self):
-        """Start voice recording and authentication"""
-        if self.failsafe_manager and self.failsafe_manager.is_failsafe_valid():
-            self.status_label.setText("FAIL-SAFE ACTIVE")
-            self.message_label.setText("Emergency developer access enabled")
-            self.start_button.hide()
-            self.grant_system_access()
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(card)
+        row.addStretch(1)
+        outer.addLayout(row)
+        outer.addStretch(2)
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+    def _start_kiosk(self) -> None:
+        if not self.kiosk_controller.start():
+            self.attempts_label.setText(
+                "Kiosk shortcuts are unavailable. Ctrl+Alt+Del always works."
+            )
+
+    def _start_warmup(self) -> None:
+        if not self.verifier.has_profile():
+            self._set_no_profile_state()
             return
-        
-        # Check if locked out
+
+        self.voice_button.setEnabled(False)
+        self.voice_button.setText("Loading voice model…")
+        self._warmup_thread = QThread()
+        worker = ModelWarmupWorker(self.verifier)
+        self._warmup_worker = worker
+        worker.moveToThread(self._warmup_thread)
+        self._warmup_thread.started.connect(worker.run)
+        worker.finished.connect(self._on_warmup_done)
+        worker.finished.connect(self._warmup_thread.quit)
+        self._warmup_thread.finished.connect(worker.deleteLater)
+        self._warmup_thread.start()
+
+    def _on_warmup_done(self, ok: bool, error: str) -> None:
+        self._model_ready = ok
+        if ok:
+            self.voice_button.setEnabled(True)
+            self.voice_button.setText("Unlock with voice")
+            if not self._recording and not self._pin_mode:
+                self._show_ready_state()
+        else:
+            self.voice_button.setText("Voice model unavailable")
+            self.voice_button.setEnabled(False)
+            self.hint_label.setText(
+                "The speaker model is not installed. Run "
+                "`python main.py download-models` in the project folder."
+            )
+            self.attempts_label.setText(error)
+
+    def _refresh_initial_state(self) -> None:
         if self.lockout.is_locked(self.username):
             remaining = self.lockout.get_lockout_time_remaining(self.username)
-            mins = remaining // 60
-            self.message_label.setText(
-                f"System locked. Try again in {mins} minutes."
+            minutes = max(1, remaining // 60)
+            self.status_label.setText("Temporarily locked")
+            self.status_label.setObjectName("statusWarning")
+            self.hint_label.setText(
+                f"Too many failed attempts. Try again in {minutes} minute(s), "
+                "or use your Windows password."
             )
-            self.tts.speak(f"System locked. Try again in {mins} minutes.")
+            self.voice_button.setEnabled(False)
+            self.pin_button.setEnabled(False)
+        elif not self.verifier.has_profile():
+            self._set_no_profile_state()
+
+    def _set_no_profile_state(self) -> None:
+        self.status_label.setText("Setup required")
+        self.status_label.setObjectName("statusWarning")
+        self.hint_label.setText(
+            "No voice profile is enrolled for this Windows user. Open a terminal "
+            "in the project folder and run: python main.py setup"
+        )
+        self.prompt_label.hide()
+        self.level_bar.hide()
+        self.voice_button.setEnabled(False)
+        self.pin_input.setEnabled(False)
+        self.pin_button.setEnabled(False)
+        self.attempts_label.setText(
+            "Ctrl+Alt+Del remains available for Windows sign-in options."
+        )
+
+    # ------------------------------------------------------------------
+    # Voice flow
+    # ------------------------------------------------------------------
+    def _show_ready_state(self) -> None:
+        self.status_label.setText("Locked")
+        self.status_label.setObjectName("status")
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
+        self.hint_label.setText(
+            "Speak the sentence below in a normal voice. Your voice is compared "
+            "with the encrypted profile on this PC."
+        )
+        self.prompt_label.show()
+        self.prompt_label.setText(f'“{random.choice(AUTH_SENTENCES)}”')
+        self.level_bar.show()
+        self.level_bar.setValue(0)
+        self.voice_button.show()
+        self.voice_button.setEnabled(True)
+        self.pin_button.show()
+        self._update_attempts()
+
+    def _update_attempts(self) -> None:
+        if self.lockout.is_locked(self.username):
+            remaining = self.lockout.get_lockout_time_remaining(self.username)
+            self.attempts_label.setText(
+                f"Locked. Try again in {max(1, remaining // 60)} minute(s)."
+            )
             return
-        
-        self.status_label.setText("LISTENING...")
-        self.message_label.setText("Speak now. Recording...")
-        self.start_button.setEnabled(False)
-        self.is_recording = True
-        
-        # Update avatar state
-        if hasattr(self, 'avatar'):
-            self.avatar.set_state("listening")
-        
-        # Animate waveform
-        self.waveform.start_animation()
-        
-        # Simulate recording for 3 seconds
-        self.record_timer.start(3000)
-    
-    def simulate_voice_capture(self):
-        """Simulate voice capture and authentication"""
-        self.record_timer.stop()
-        self.waveform.stop_animation()
-        self.is_recording = False
-        
-        # Simulate recorded audio (in real app, capture from microphone)
-        simulated_audio = np.random.randn(16000 * 3) * 0.1
-        
-        self.status_label.setText("ANALYZING VOICE...")
-        self.message_label.setText("Processing biometric data...")
-        
-        # Simulate authentication delay
-        QApplication.processEvents()
-        
-        # Perform verification
-        result = self.verifier.verify_voice(simulated_audio)
-        
-        if result['authenticated']:
-            self.on_authentication_success(result)
-        else:
-            self.on_authentication_failure(result)
-    
-    def on_authentication_success(self, result):
-        """Handle successful authentication"""
-        self.is_authenticated = True
-        self.failed_attempts = 0
-        self.lockout.record_successful_attempt(self.username)
-        self.audit.log_authentication_attempt(self.username, result)
-        
-        self.passive_auth.start_session(self.username)
-        
-        self.notification_system.send_alert("AUTHENTICATION_SUCCESS", {
-            "timestamp": datetime.now().isoformat(),
-            "confidence": result.get("confidence", 0.0)
-        })
-        
-        # Update UI
-        self.status_label.setText("ACCESS GRANTED")
-        self.status_label.setStyleSheet("color: #00ff66; font-size: 32px;")
-        self.sentence_label.setText("✓ AUTHENTICATION SUCCESSFUL")
-        self.sentence_label.setStyleSheet("""
-            QLabel {
-                color: #00ff66;
-                border: 2px solid #00ff66;
-                font-size: 18px;
-            }
-        """)
-        self.confidence_label.setText(
-            f"Confidence: {result['confidence']*100:.1f}% | "
-            f"Liveness: {result['liveness_score']*100:.1f}%"
+        used = self.lockout.get_failed_attempts(self.username)
+        left = max(0, self.config.security.max_failed_attempts - used)
+        self.attempts_label.setText(
+            f"Voice attempts remaining before lockout: {left}"
         )
-        self.confidence_label.setStyleSheet("color: #00ff66;")
-        self.start_button.hide()
-        
-        if hasattr(self, 'avatar'):
-            self.avatar.set_state("approved")
-        
-        # Voice response
-        self.tts.speak("Authentication successful. Welcome. System access granted.")
-        
-        # Close after 2 seconds
-        QTimer.singleShot(2000, self.grant_system_access)
-    
-    def on_authentication_failure(self, result):
-        """Handle failed authentication"""
-        self.failed_attempts += 1
-        self.lockout.record_failed_attempt(self.username)
-        self.audit.log_authentication_attempt(self.username, result)
-        
-        attempt_data = {
-            "timestamp": datetime.now(),
-            "voice_score": result.get("confidence", 0.0),
-            "liveness_score": result.get("liveness_score", 0.0),
-            "device_info": self._get_device_info(),
-            "user_location": self._get_user_location()
-        }
-        
-        threat_result = self.threat_detector.analyze_authentication_attempt(attempt_data)
-        self.threat_detector.log_threat(threat_result)
-        
-        if self.failed_attempts >= 2:
-            self.notification_system.send_alert("UNAUTHORIZED_ACCESS", {
-                "attempt_number": self.failed_attempts,
-                "threat_score": threat_result.get("threat_score", 0.0)
-            })
-        
-        # Update UI
-        self.status_label.setText("ACCESS DENIED")
-        self.status_label.setStyleSheet("color: #ff3333; font-size: 32px;")
-        self.sentence_label.setText(f"Attempt {self.failed_attempts}/{self.max_attempts}")
-        self.sentence_label.setStyleSheet("""
-            QLabel {
-                color: #ff3333;
-                border: 2px solid #ff3333;
-            }
-        """)
-        self.confidence_label.setText(
-            f"Confidence: {result['confidence']*100:.1f}% "
-            f"(threshold: 98.0%)"
+
+    def start_voice(self) -> None:
+        if self._recording or not self._model_ready:
+            return
+        if self.lockout.is_locked(self.username):
+            self._refresh_initial_state()
+            return
+
+        self._pin_mode = False
+        self.pin_input.hide()
+        self.pin_button.setText("Use PIN")
+        self._recording = True
+        self.voice_button.setEnabled(False)
+        self.voice_button.setText("Listening…")
+        self.pin_button.setEnabled(False)
+        self.status_label.setText("Listening…")
+        self.status_label.setObjectName("statusWarning")
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
+        self.hint_label.setText("Speak now, then pause when you are finished.")
+        self.level_bar.setValue(0)
+
+        self._thread = QThread()
+        self._worker = VerificationWorker(self.verifier)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.level.connect(self._on_level)
+        self._worker.finished.connect(self._on_voice_result)
+        self._worker.finished.connect(self._thread.quit)
+        self._thread.finished.connect(self._worker.deleteLater)
+        self._thread.start()
+
+    def _on_level(self, value: float) -> None:
+        self.level_bar.setValue(int(value * 100))
+
+    def _on_voice_result(self, result: dict) -> None:
+        self._recording = False
+        self.level_bar.setValue(0)
+        self.audit.log_authentication_attempt(
+            self.username, result, {"source": "lockscreen_voice"}
         )
-        self.confidence_label.setStyleSheet("color: #ff3333;")
-        
-        # Voice response
-        if self.failed_attempts >= self.max_attempts:
-            self.tts.speak("Security violation confirmed. System locked.")
-            self.message_label.setText("Too many failed attempts. System locked for 15 minutes.")
-            if hasattr(self, 'avatar'):
-                self.avatar.set_state("locked")
-            
-            self.notification_system.send_alert("SYSTEM_LOCKED", {
-                "reason": "Multiple failed authentication attempts",
-                "lockout_duration_minutes": 15
-            })
-        else:
-            self.tts.speak("Unauthorized access detected. You are not permitted to use this system.")
-            remaining = self.max_attempts - self.failed_attempts
-            self.message_label.setText(
-                f"Authentication failed. {remaining} attempt(s) remaining."
+
+        if result.get("authenticated"):
+            self.lockout.record_successful_attempt(self.username)
+            self.status_label.setText("Access granted")
+            self.status_label.setObjectName("statusSuccess")
+            self.status_label.style().unpolish(self.status_label)
+            self.status_label.style().polish(self.status_label)
+            self.hint_label.setText("Welcome back. Unlocking this session…")
+            self.prompt_label.hide()
+            self.voice_button.hide()
+            self.pin_button.hide()
+            self.pin_input.hide()
+            self.attempts_label.setText(
+                f"Similarity {result.get('similarity_score', 0):.2f} · "
+                f"liveness {result.get('liveness_score', 0):.2f}"
             )
-            if hasattr(self, 'avatar'):
-                self.avatar.set_state("denied")
-        
-        # Re-enable button
-        QTimer.singleShot(2000, self.show_authentication_screen)
-    
-    def _get_device_info(self) -> dict:
-        """Get device information"""
-        import platform
-        return {
-            "platform": platform.system(),
-            "machine": platform.machine(),
-            "processor": platform.processor(),
-            "hostname": platform.node()
-        }
-    
-    def _get_user_location(self) -> dict:
-        """Get user location (simplified - no actual geolocation)"""
-        return {
-            "latitude": 0.0,
-            "longitude": 0.0,
-            "timezone": "UTC"
-        }
-    
-    def grant_system_access(self):
-        """Grant access and close lockscreen"""
-        self.close()
-        sys.exit(0)
-    
-    def disable_system_keys(self):
-        """Disable Alt+Tab, Ctrl+Alt+Del, and other system keys"""
-        # This is OS-specific and requires ctypes/win32api
-        # Simplified version for demonstration
-        pass
-    
-    def keyPressEvent(self, event):
-        """Block keyboard input"""
-        if event.key() == Qt.Key_Alt or event.key() == Qt.Key_Tab:
-            event.ignore()
+            self._finish(True)
+            return
+
+        self.lockout.record_failed_attempt(self.username)
+        self._attempts += 1
+        self.status_label.setText("Access denied")
+        self.status_label.setObjectName("statusDanger")
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
+
+        details = (result.get("details") or {}).get("status", "")
+        reason = result.get("reason", "Voice verification failed")
+        if result.get("similarity_score"):
+            reason += f" (score {result['similarity_score']:.2f})"
+        self.hint_label.setText(reason)
+        self.prompt_label.setText("Try again, or use your PIN.")
+        self.voice_button.setText("Try voice again")
+        self.voice_button.setEnabled(self._model_ready)
+        self.pin_button.setEnabled(True)
+
+        if self.lockout.is_locked(self.username):
+            self._on_lockout()
+            return
+        self._update_attempts()
+
+    def _on_lockout(self) -> None:
+        self.voice_button.setEnabled(False)
+        self.pin_button.setEnabled(False)
+        self.pin_input.setEnabled(False)
+        self.status_label.setText("Session locked")
+        self.status_label.setObjectName("statusWarning")
+        self.attempts_label.setText(
+            "Maximum attempts reached. The Windows session will lock now. "
+            "Use your Windows password to sign in."
+        )
+        self.audit.log_security_event(
+            "LOCKOUT_APPLIED",
+            f"user={self.username} attempts={self.config.security.max_failed_attempts}",
+        )
+        if self.config.security.lock_on_max_attempts:
+            QTimer.singleShot(1500, self._lock_and_exit)
         else:
-            event.ignore()
-    
-    def mousePressEvent(self, event):
-        """Block mouse interaction outside buttons"""
-        # Only allow clicks on buttons
-        event.ignore()
-    
-    def closeEvent(self, event):
-        """Handle window close"""
-        if self.is_authenticated:
+            QTimer.singleShot(1500, lambda: self._finish(False))
+
+    def _lock_and_exit(self) -> None:
+        self.windows.lock_workstation()
+        self._finish(False)
+
+    # ------------------------------------------------------------------
+    # PIN flow
+    # ------------------------------------------------------------------
+    def toggle_pin(self) -> None:
+        if self._recording:
+            return
+        self._pin_mode = not self._pin_mode
+        if self._pin_mode:
+            if not self.pins.has_pin(self.username):
+                self.hint_label.setText(
+                    "No PIN is configured for this user. Run "
+                    "`python main.py setup-pin`."
+                )
+                self._pin_mode = False
+                return
+            self.pin_input.show()
+            self.pin_input.setEnabled(True)
+            self.pin_input.setFocus()
+            self.pin_button.setText("Cancel")
+            self.voice_button.setEnabled(False)
+            self.status_label.setText("PIN required")
+            self.status_label.setObjectName("statusWarning")
+            self.hint_label.setText("Enter your 6–12 digit PIN.")
+        else:
+            self.pin_input.clear()
+            self.pin_input.hide()
+            self.pin_button.setText("Use PIN")
+            self.voice_button.setEnabled(self._model_ready)
+            self._show_ready_state()
+
+    def submit_pin(self) -> None:
+        pin = self.pin_input.text().strip()
+        if not pin:
+            return
+        result = self.pins.verify_pin(self.username, pin)
+        self.pin_input.clear()
+        self.audit.log_authentication_attempt(
+            self.username,
+            {
+                "authenticated": result.get("authenticated", False),
+                "confidence": 1.0 if result.get("authenticated") else 0.0,
+                "reason": result.get("reason", ""),
+            },
+            {"source": "lockscreen_pin"},
+        )
+        if result.get("authenticated"):
+            self.lockout.record_successful_attempt(self.username)
+            self.status_label.setText("Access granted")
+            self.status_label.setObjectName("statusSuccess")
+            self.hint_label.setText("PIN verified. Unlocking this session…")
+            self.prompt_label.hide()
+            self.pin_input.hide()
+            self.voice_button.hide()
+            self.pin_button.hide()
+            self._finish(True)
+            return
+
+        self.status_label.setText("Access denied")
+        self.status_label.setObjectName("statusDanger")
+        self.hint_label.setText(result.get("reason", "PIN verification failed"))
+        if result.get("locked_out"):
+            self._on_lockout()
+        else:
+            self.pin_input.setFocus()
+
+    # ------------------------------------------------------------------
+    # Completion
+    # ------------------------------------------------------------------
+    def _finish(self, success: bool) -> None:
+        if self._closing:
+            return
+        self._closing = True
+        self.authenticated = bool(success)
+        self.exit_code = 0 if success else 2
+        self.kiosk_controller.stop()
+        self._topmost_timer.stop()
+        if self._thread and self._thread.isRunning():
+            if self._worker:
+                self._worker.stop()
+            self._thread.quit()
+            self._thread.wait(2000)
+        QTimer.singleShot(350 if success else 0, self.close)
+
+    def _keep_on_top(self) -> None:
+        if self._closing:
+            return
+        self.raise_()
+        self.activateWindow()
+
+    def closeEvent(self, event) -> None:
+        if self._closing:
+            self.kiosk_controller.stop()
             event.accept()
-        else:
+            return
+        event.ignore()
+
+    def keyPressEvent(self, event) -> None:
+        # Escape must not dismiss the lock screen. All other keys are handled by
+        # the focused widget, which is required for PIN entry.
+        if event.key() == Qt.Key_Escape:
             event.ignore()
+            return
+        super().keyPressEvent(event)
 
 
-if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    lockscreen = MainLockscreen(failsafe_manager=DeveloperFailsafeManager())  # Initialize with DeveloperFailsafeManager
-    lockscreen.show()
-    sys.exit(app.exec_())
+def run_lockscreen(
+    username: str = "authorized_user",
+    config: Optional[SystemConfig] = None,
+    kiosk: bool = True,
+    device: Optional[int] = None,
+) -> int:
+    # Pass only the program name so Qt does not try to interpret our CLI flags.
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    window = MainLockscreen(username=username, config=config, kiosk=kiosk, device=device)
+    window.show()
+    app.exec_()
+    return window.exit_code

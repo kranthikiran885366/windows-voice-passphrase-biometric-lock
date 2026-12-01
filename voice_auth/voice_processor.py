@@ -1,8 +1,8 @@
 """
-Voice Processor - MFCC Feature Extraction with Offline Support
-Converts raw audio to 13-dimensional MFCC features for speaker recognition
-Includes advanced preprocessing, feature engineering, and offline caching
-Supports 100% offline operation with cached models and embeddings
+MFCC feature extraction helper (experimental, not used by the product path).
+
+The product uses pretrained ECAPA embeddings from
+``voice_auth.embedding_engine`` instead of hand-built MFCC features.
 """
 
 import numpy as np

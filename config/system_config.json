@@ -1,0 +1,47 @@
+{
+  "security": {
+    "max_failed_attempts": 5,
+    "lockout_duration_minutes": 15,
+    "lock_on_max_attempts": true,
+    "require_pin_fallback": true,
+    "default_similarity_threshold": 0.8,
+    "liveness_threshold": 0.45,
+    "min_audio_seconds": 1.5,
+    "max_audio_seconds": 7.0
+  },
+  "audio": {
+    "sample_rate": 16000,
+    "input_device": null,
+    "record_seconds": 5.0,
+    "silence_timeout_seconds": 1.2,
+    "min_rms": 0.008,
+    "blocksize": 1600
+  },
+  "enrollment": {
+    "samples": 5,
+    "min_samples": 4,
+    "seconds_per_sample": 4.0,
+    "min_intra_similarity": 0.7,
+    "threshold_margin": 0.12
+  },
+  "biometric": {
+    "enable_voice": true,
+    "enable_face": false,
+    "enable_iris": false
+  },
+  "ui": {
+    "theme": "dark",
+    "fullscreen": true,
+    "kiosk": true,
+    "hide_taskbar": true,
+    "show_prompt": true,
+    "brand_name": "VoxLock"
+  },
+  "notification": {
+    "enable_system": false,
+    "enable_email": false,
+    "enable_sms": false,
+    "alert_on_failure": true,
+    "alert_on_lockout": true
+  }
+}

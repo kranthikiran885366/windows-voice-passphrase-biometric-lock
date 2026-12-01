@@ -139,7 +139,7 @@ def train_model(data_dir="./enrollment_data", epochs=100, batch_size=16, augment
     """
     
     print("\n" + "="*70)
-    print("SIVAJI SECURITY SYSTEM - SPEAKER RECOGNITION MODEL TRAINING")
+    print("VOXLOCK - SPEAKER RECOGNITION MODEL TRAINING")
     print("="*70)
     
     processor = VoiceProcessor()

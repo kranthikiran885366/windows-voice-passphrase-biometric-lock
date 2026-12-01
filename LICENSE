@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2024 Sivaji AI Security System
+Copyright (c) 2026 VoxLock Labs
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -22,114 +22,43 @@ SOFTWARE.
 
 ---
 
-## Third-Party Licenses
+## Third-Party Notices
 
-This software includes components from third-party libraries. The following
-is a list of these components and their respective licenses:
+VoxLock bundles or depends on the following components. Their licenses apply
+to those components; they do not change the MIT license of VoxLock's own code.
 
-### Python Dependencies
+| Component | License | Notes |
+| --- | --- | --- |
+| PyQt5 | GPL-3.0-only or commercial | See "Commercial use" below. |
+| PyTorch | BSD-3-Clause | https://github.com/pytorch/pytorch |
+| SpeechBrain | Apache-2.0 | https://github.com/speechbrain/speechbrain |
+| `speechbrain/spkrec-ecapa-voxceleb` model | Apache-2.0 | Pretrained speaker embedding model. |
+| librosa | ISC | https://github.com/librosa/librosa |
+| NumPy | BSD-3-Clause | https://github.com/numpy/numpy |
+| SciPy | BSD-3-Clause | https://github.com/scipy/scipy |
+| soundfile | BSD-3-Clause | Bundles libsndfile (LGPL-2.1). |
+| sounddevice | MIT | Bundles PortAudio (MIT). |
+| numba | BSD-2-Clause | https://github.com/numba/numba |
+| llvmlite | BSD-2-Clause | https://github.com/numba/llvmlite |
+| cryptography | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
+| pywin32 | PSF-2.0 | https://github.com/mhammond/pywin32 |
+| PyInstaller (build tool) | GPL-2.0 with bootloader exception | The exception permits distributing non-free applications. |
+| Inno Setup (installer) | Inno Setup License | Free for commercial use. |
 
-#### cryptography
-- License: Apache License 2.0 / BSD License
-- Copyright: The Python Cryptographic Authority
-- URL: https://github.com/pyca/cryptography
+## Commercial use
 
-#### numpy
-- License: BSD 3-Clause License
-- Copyright: NumPy Developers
-- URL: https://github.com/numpy/numpy
+VoxLock's own code is MIT-licensed and may be used commercially. However,
+**PyQt5 is dual-licensed under GPL-3.0 and a commercial Riverbank license**.
+Distributing a proprietary VoxLock build that includes PyQt5 requires either:
 
-#### scikit-learn
-- License: BSD 3-Clause License
-- Copyright: scikit-learn developers
-- URL: https://github.com/scikit-learn/scikit-learn
+1. releasing the combined work under GPL-3.0-compatible terms, or
+2. purchasing a commercial PyQt5 license from Riverbank Computing.
 
-#### tensorflow
-- License: Apache License 2.0
-- Copyright: The TensorFlow Authors
-- URL: https://github.com/tensorflow/tensorflow
-
-#### flask
-- License: BSD 3-Clause License
-- Copyright: Pallets
-- URL: https://github.com/pallets/flask
-
-#### requests
-- License: Apache License 2.0
-- Copyright: Kenneth Reitz
-- URL: https://github.com/psf/requests
-
-#### pyjwt
-- License: MIT License
-- Copyright: José Padilla
-- URL: https://github.com/jpadilla/pyjwt
-
-#### bcrypt
-- License: Apache License 2.0
-- Copyright: The Python Cryptographic Authority
-- URL: https://github.com/pyca/bcrypt
-
-### JavaScript Dependencies
-
-#### react
-- License: MIT License
-- Copyright: Facebook, Inc. and its affiliates
-- URL: https://github.com/facebook/react
-
-#### axios
-- License: MIT License
-- Copyright: Matt Zabriskie
-- URL: https://github.com/axios/axios
-
-#### chart.js
-- License: MIT License
-- Copyright: Chart.js Contributors
-- URL: https://github.com/chartjs/Chart.js
-
-### AI/ML Models
-
-#### Pre-trained Models
-Some AI models used in this software may be subject to additional licensing
-terms. Please refer to the specific model documentation for details.
-
-### Icons and Assets
-
-#### Feather Icons
-- License: MIT License
-- Copyright: Cole Bemis
-- URL: https://github.com/feathericons/feather
-
-## Commercial Use
-
-This software is licensed under the MIT License, which permits commercial use.
-However, please note:
-
-1. The software is provided "as is" without warranty
-2. Commercial users are encouraged to contribute back to the project
-3. For enterprise support, contact: enterprise@sivaji-ai.com
+This is a distribution decision for the publisher and is not resolved by the
+MIT license above.
 
 ## Attribution
 
-When using this software, please include the following attribution:
-
-"Powered by Sivaji AI Security System - https://github.com/sivaji-ai/security"
-
-## License Compliance
-
-To ensure license compliance:
-
-1. Include this LICENSE file in all distributions
-2. Maintain copyright notices in source files
-3. Document any modifications made to the software
-4. Respect the terms of third-party licenses
-
-## Contact
-
-For licensing questions or commercial licensing options:
-- Email: legal@sivaji-ai.com
-- Website: https://sivaji-ai.com/licensing
-
----
-
-**Note**: This license applies to the Sivaji AI Security System software only.
-Third-party components retain their original licenses as specified above.
+Third-party copyright notices are retained by their respective owners. The
+pretrained ECAPA-TDNN model was trained by the SpeechBrain project on the
+VoxCeleb dataset; cite SpeechBrain and VoxCeleb in academic work.

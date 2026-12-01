@@ -1,7 +1,7 @@
 """
 TTS Engine - Text-to-Speech using pyttsx3
 Offline, no cloud dependency
-Sivaji-style authoritative voice
+VoxLock-style authoritative voice
 """
 
 import pyttsx3
@@ -9,8 +9,8 @@ from pathlib import Path
 import threading
 
 
-class SivajiTTS:
-    """Generate voice responses - Sivaji cinema style"""
+class VoxLockTTS:
+    """Generate voice responses - VoxLock cinema style"""
     
     def __init__(self):
         self.engine = pyttsx3.init()

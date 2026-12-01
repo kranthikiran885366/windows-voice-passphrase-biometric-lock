@@ -1,61 +1,21 @@
-# Sivaji Security System v3.0 - Enterprise-Grade Secure Dependencies
-# Bank-Level Security Hardening - All versions pinned for stability and security
+# VoxLock runtime dependencies.
+#
+# These are the packages used by the product path (enrollment, verification,
+# lock screen, Windows integration). The pretrained speaker model is downloaded
+# separately with `python main.py download-models`.
+#
+# Python 3.10-3.12 is supported. Tested with Python 3.11.9 on Windows 11.
 
-# Core ML/Audio Processing (with security constraints)
-tensorflow>=2.14.0,<2.16.0
-torch>=2.0.0,<3.0.0
-librosa>=0.10.0,<0.11.0
-numpy>=1.24.0,<1.26.0
-scipy>=1.10.0,<1.12.0
+numpy>=1.26,<3
+scipy>=1.11,<2
+librosa>=0.11,<0.12
+soundfile>=0.12,<1
+sounddevice>=0.4.6,<1
 
-# Audio I/O & Processing (cryptographically secure audio handling)
-PyAudio>=0.2.13
-soundfile>=0.12.1
+torch>=2.2,<3
+torchaudio>=2.2,<3
+speechbrain>=1.1,<1.2
 
-# UI & Graphics (with secure rendering)
-PyQt5>=5.15.9,<6.0.0
-PyQt5-sip>=12.13.0
-PyOpenGL>=3.1.6,<4.0.0
-
-# Computer Vision (with security patches)
-opencv-python>=4.8.0,<4.10.0
-opencv-contrib-python>=4.8.0,<4.10.0
-
-# Speech & Voice (with input validation)
-SpeechRecognition>=3.10.0,<4.0.0
-pyttsx3>=2.90,<3.0.0
-
-# Encryption & Security (CRITICAL - pinned for stability)
-cryptography>=41.0.0,<43.0.0
-bcrypt>=4.0.0,<5.0.0
-PyNaCl>=1.5.0,<2.0.0
-
-# Data Processing (with validation)
-pandas>=2.0.0,<2.2.0
-scikit-learn>=1.3.0,<1.4.0
-Pillow>=10.0.0,<11.0.0
-
-# Notifications (with secure transmission)
-Twilio>=8.0.0,<9.0.0
-win10toast>=0.9,<1.0.0
-
-# System & Utilities (security-hardened)
-python-dotenv>=1.0.0,<2.0.0
-requests>=2.31.0,<3.0.0
-urllib3>=2.0.0,<3.0.0
-
-# Windows Integration (Windows only)
-pywin32>=305,<400; sys_platform == 'win32'
-
-# Testing & Debugging (with security checks)
-pytest>=7.0.0,<8.0.0
-pytest-cov>=4.0.0,<5.0.0
-matplotlib>=3.7.0,<3.9.0
-
-# Logging & Monitoring (encrypted audit trails)
-python-json-logger>=2.0.0,<3.0.0
-colorama>=0.4.6,<1.0.0
-
-# Configuration Management (secure parsing)
-pyyaml>=6.0,<7.0.0
-configparser>=5.3.0,<6.0.0
+cryptography>=42,<50
+PyQt5>=5.15.9,<5.16
+pywin32>=306; sys_platform == "win32"

@@ -36,7 +36,7 @@ class ModelInference:
                 self.full_model(dummy_input)
                 self.embedding_model = create_embedding_extractor_model(self.full_model)
                 self.model = self.full_model  # Ensure self.model is set after loading
-                print(f"✓ Model loaded from {self.model_path}")
+                print(f"[OK] Model loaded from {self.model_path}")
             except Exception as e:
                 print(f"Failed to load model: {e}. Creating new model...")
                 self._create_default_model()
@@ -57,7 +57,7 @@ class ModelInference:
             loss='sparse_categorical_crossentropy',
             metrics=['accuracy']
         )
-        print("✓ Default model created")
+        print("[OK] Default model created")
     
     def extract_embedding(self, mfcc_features):
         """
@@ -98,4 +98,4 @@ class ModelInference:
         path = save_path or self.model_path
         path.parent.mkdir(parents=True, exist_ok=True)
         self.full_model.save(path)
-        print(f"✓ Model saved to {path}")
+        print(f"[OK] Model saved to {path}")

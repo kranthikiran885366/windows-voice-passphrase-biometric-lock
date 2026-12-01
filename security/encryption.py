@@ -1,7 +1,10 @@
 """
-BANK-LEVEL Encryption Manager - AES-256-GCM encryption for voice embeddings
-Uses Fernet (symmetric key derivation) with advanced security hardening
-Enterprise-grade tamper detection and key protection
+Encryption manager for voice profiles and audit entries.
+
+Uses Fernet from ``cryptography``: AES-128-CBC with HMAC-SHA256 authentication.
+On Windows the Fernet key is wrapped with DPAPI for the current user. On other
+platforms the key file is written with mode 0600. Fernet authenticates every
+value, so modified ciphertext is rejected on decrypt.
 """
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -21,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class EncryptionManager:
-    """Enterprise-grade encryption manager with bank-level security"""
+    """Fernet-based encryption with DPAPI-protected key storage on Windows."""
 
     # Security Constants
     KEY_LENGTH = 32  # 256-bit keys
@@ -46,8 +49,8 @@ class EncryptionManager:
         raise RuntimeError("Encryption key not properly initialized - security failure")
     
     def _init_master_key(self):
-        """Initialize or load master encryption key with bank-level security"""
-        logger.info("[v0] Initializing master encryption key with bank-level security...")
+        """Initialize or load the master encryption key."""
+        logger.info("[v0] Initializing master encryption key...")
         
         # Set restrictive umask BEFORE any file operations
         old_umask = os.umask(0o077)  # 077 = no access for group/others
@@ -55,12 +58,14 @@ class EncryptionManager:
         try:
             # Ensure parent directory exists with strict permissions
             self.master_key_file.parent.mkdir(parents=True, exist_ok=True)
-            
-            # Verify parent directory permissions
-            parent_stat = self.master_key_file.parent.stat()
-            if parent_stat.st_mode & 0o077 != 0:
-                logger.error("[v0] SECURITY: Parent directory has insecure permissions!")
-                os.chmod(str(self.master_key_file.parent), 0o700)
+
+            if sys.platform != 'win32':
+                # Verify parent directory permissions (POSIX only; Windows uses
+                # DPAPI plus the user's profile ACL instead of mode bits).
+                parent_stat = self.master_key_file.parent.stat()
+                if parent_stat.st_mode & 0o077 != 0:
+                    logger.error("[v0] SECURITY: Parent directory has insecure permissions!")
+                    os.chmod(str(self.master_key_file.parent), 0o700)
             
             if self.master_key_file.exists():
                 # Load existing key
@@ -83,84 +88,91 @@ class EncryptionManager:
             os.umask(old_umask)
     
     def _load_master_key(self):
-        """Load master key with tamper detection"""
+        """Load master key with tamper detection and DPAPI unwrapping on Windows."""
         logger.info("[v0] Loading existing master key...")
         try:
-            # Check file permissions
-            stat_info = self.master_key_file.stat()
-            mode = stat.S_IMODE(stat_info.st_mode)
-            
-            # Verify only owner can read/write (0o600)
-            if mode != 0o600:
-                logger.warning(f"[v0] SECURITY: Key file has permissions {oct(mode)}, fixing to 0o600")
-                os.chmod(str(self.master_key_file), 0o600)
-            
-            # Verify owner is root/admin
-            if sys.platform == 'win32':
-                import win32security
-                # Windows owner check
-                pass
-            
-            # Read key
+            if sys.platform != 'win32':
+                stat_info = self.master_key_file.stat()
+                mode = stat.S_IMODE(stat_info.st_mode)
+                if mode != 0o600:
+                    logger.warning(f"[v0] SECURITY: Key file has permissions {oct(mode)}, fixing to 0o600")
+                    os.chmod(str(self.master_key_file), 0o600)
+
             with open(self.master_key_file, 'rb') as f:
-                self.key = f.read()
-            
-            # Verify key length
-            if len(self.key) != 44:  # Base64-encoded 32 bytes
+                raw = f.read()
+
+            # On Windows, unwrap with DPAPI if the file starts with the DPAPI marker
+            if sys.platform == 'win32' and raw[:6] == b'DPAPI:':
+                try:
+                    import win32crypt
+                    self.key = win32crypt.CryptUnprotectData(raw[6:], None, None, None, 0)[1]
+                except ImportError:
+                    self.key = raw[6:]
+            else:
+                self.key = raw
+
+            if len(self.key) != 44:
                 raise ValueError(f"Corrupted master key: invalid length {len(self.key)}")
-            
-            # Compute key hash
+
             self.key_hash = hmac.HMAC(self.key, hashes.SHA256(), backend=default_backend()).finalize()
             logger.info("[v0] Master key loaded and verified")
-            
+
         except Exception as e:
             logger.error(f"[v0] Failed to load master key: {e}")
             raise
     
     def _generate_master_key(self):
-        """Generate and securely store new master key"""
+        """Generate and securely store new master key, wrapped with DPAPI on Windows."""
         logger.info("[v0] Generating new master encryption key...")
-        
-        # Generate key with cryptographically secure random
+
         self.key = Fernet.generate_key()
-        
-        # Compute key hash for integrity verification
         self.key_hash = hmac.HMAC(self.key, hashes.SHA256(), backend=default_backend()).finalize()
-        
-        # Write to file BEFORE changing permissions (prevents race condition)
+
+        # On Windows, wrap with DPAPI so only the current user/machine can decrypt
+        if sys.platform == 'win32':
+            try:
+                import win32crypt
+                protected = b'DPAPI:' + win32crypt.CryptProtectData(self.key, None, None, None, None, 0)
+            except ImportError:
+                protected = self.key
+        else:
+            protected = self.key
+
         try:
-            # Create file with restrictive permissions from the start
-            fd = os.open(str(self.master_key_file), 
-                         os.O_WRONLY | os.O_CREAT | os.O_EXCL, 
-                         0o600)  # Only owner can read/write
-            
+            fd = os.open(str(self.master_key_file), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, 'wb') as f:
-                f.write(self.key)
-            
-            # Verify permissions were set correctly
-            stat_info = self.master_key_file.stat()
-            if stat.S_IMODE(stat_info.st_mode) != 0o600:
-                raise PermissionError("Failed to set secure permissions on master key file")
-            
+                f.write(protected)
+
+            if sys.platform != 'win32':
+                stat_info = self.master_key_file.stat()
+                if stat.S_IMODE(stat_info.st_mode) != 0o600:
+                    raise PermissionError("Failed to set secure permissions on master key file")
+
             logger.info("[v0] Master key generated and securely stored")
-            
+
         except FileExistsError:
             logger.error("[v0] Master key file already exists (race condition detected)")
-            # Reload existing key instead
             self._load_master_key()
     
     def _verify_key_integrity(self):
-        """Verify master key hasn't been tampered with"""
-        if self.key_hash is None:
-            self.key_hash = hmac.HMAC(self.key, hashes.SHA256(), backend=default_backend()).finalize()
-        
-        # Recompute and verify
-        current_hash = hmac.HMAC(self.key, hashes.SHA256(), backend=default_backend()).finalize()
-        if current_hash != self.key_hash:
-            logger.critical("[v0] SECURITY ALERT: Master key integrity check failed - tampering detected!")
+        """Verify the loaded key is a usable Fernet key.
+
+        Fernet itself provides authenticated encryption, so tampering with
+        ciphertext is detected on decrypt. This check only rejects malformed
+        key material early, with a clear error instead of a confusing failure
+        later during the first authentication attempt.
+        """
+        if self.key is None:
+            raise RuntimeError("Master key is missing")
+        try:
+            Fernet(self.key)
+        except Exception:
+            logger.critical("[v0] SECURITY ALERT: Master key is malformed")
             if self.audit_logger:
-                self.audit_logger.log_security_event("MASTER_KEY_TAMPER_DETECTED", "Key integrity verification failed")
-            raise RuntimeError("Master key tamper detected")
+                self.audit_logger.log_security_event(
+                    "MASTER_KEY_TAMPER_DETECTED", "Malformed master key"
+                )
+            raise RuntimeError("Master key is malformed")
     
     def encrypt_data(self, data, associated_data=None):
         """
@@ -181,10 +193,10 @@ class EncryptionManager:
             timestamp = str(int(datetime.utcnow().timestamp())).encode()
             data_with_timestamp = timestamp + b'::' + data
             
-            # Encrypt using Fernet (provides timestamp + authentication)
+            # Fernet provides authenticated encryption (AES-CBC + HMAC)
             encrypted = self.cipher.encrypt(data_with_timestamp)
             
-            # Add additional HMAC layer for bank-level verification
+            # Add an optional additional HMAC layer for caller-supplied AAD
             if associated_data:
                 h = hmac.HMAC(self.key, hashes.SHA256(), backend=default_backend())
                 h.update(encrypted)
@@ -200,17 +212,19 @@ class EncryptionManager:
                 self.audit_logger.log_security_event("ENCRYPTION_FAILED", str(type(e).__name__))
             raise RuntimeError("Data encryption failed - invalid data")
     
-    def decrypt_data(self, encrypted_data, associated_data=None, max_age_seconds=3600):
+    def decrypt_data(self, encrypted_data, associated_data=None, max_age_seconds=None):
         """
-        Decrypt encrypted data with tamper detection and age verification
-        
+        Decrypt encrypted data with tamper detection.
+
         Args:
             encrypted_data: bytes (ciphertext from encrypt_data)
             associated_data: optional bytes (must match encryption)
-            max_age_seconds: max allowed age of encrypted data (1 hour default)
-        
+            max_age_seconds: optional replay window. ``None`` (default) means
+                the ciphertext never expires. Long-lived data such as an
+                enrolled voice profile must not use a short TTL.
+
         Returns:
-            decrypted: string (original data without timestamp)
+            decrypted: string (original data without the internal timestamp)
         """
         try:
             # Verify HMAC layer if provided
@@ -227,8 +241,11 @@ class EncryptionManager:
             else:
                 ciphertext = encrypted_data
             
-            # Decrypt with Fernet (provides timestamp validation)
-            decrypted = self.cipher.decrypt(ciphertext, ttl=max_age_seconds)
+            # Decrypt with Fernet (authenticated encryption)
+            if max_age_seconds is None:
+                decrypted = self.cipher.decrypt(ciphertext)
+            else:
+                decrypted = self.cipher.decrypt(ciphertext, ttl=max_age_seconds)
             
             # Extract original data (remove timestamp)
             parts = decrypted.split(b'::', 1)
@@ -252,15 +269,10 @@ class EncryptionManager:
     @staticmethod
     def derive_key_from_password(password, salt=None):
         """
-        Bank-level key derivation from password using PBKDF2-HMAC-SHA256
-        Uses NIST-recommended 480,000 iterations (2024 standards)
-        
-        Args:
-            password: User password string
-            salt: Optional salt bytes (32 bytes recommended)
-        
-        Returns:
-            Tuple of (derived_key, salt) both in base64-urlsafe format
+        Derive a key from a password with PBKDF2-HMAC-SHA256.
+
+        Uses 480,000 iterations and a 32-byte random salt. This helper is not
+        used by the profile flow, which relies on the DPAPI-wrapped machine key.
         """
         if salt is None:
             salt = os.urandom(EncryptionManager.SALT_LENGTH)
@@ -282,7 +294,7 @@ class EncryptionManager:
     
     def rotate_master_key(self, new_password=None):
         """
-        Rotate master encryption key (enterprise feature for compliance)
+        Rotate the master encryption key and re-encrypt callers' data as needed.
         Re-encrypts all data with new key
         """
         logger.info("[v0] INITIATING MASTER KEY ROTATION...")
@@ -302,10 +314,21 @@ class EncryptionManager:
         self.key = new_key
         self.key_hash = hmac.HMAC(self.key, hashes.SHA256(), backend=default_backend()).finalize()
         self.cipher = Fernet(self.key)
-        
-        # Write new key
+
+        # Write new key using the same DPAPI wrapping as initial creation.
+        if sys.platform == 'win32':
+            try:
+                import win32crypt
+                protected = b'DPAPI:' + win32crypt.CryptProtectData(
+                    self.key, None, None, None, None, 0
+                )
+            except ImportError:
+                protected = self.key
+        else:
+            protected = self.key
+
         with open(self.master_key_file, 'wb') as f:
-            f.write(self.key)
+            f.write(protected)
         os.chmod(str(self.master_key_file), 0o600)
         
         logger.info(f"[v0] Master key rotated successfully. Backup: {backup_file}")

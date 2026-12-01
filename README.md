@@ -1,531 +1,301 @@
-# Windows Voice Authentication | Voice Biometric Security System | Admin Controlled Voice Lock
+# VoxLock
 
+**Publisher:** VoxLock Labs · **Version:** 1.0.0 · **Platform:** Windows 10/11
 
-<div align="center">
+A local, post-logon voice session lock for Windows. It records a short phrase
+from the microphone, compares the speaker against an encrypted profile enrolled
+on that PC, and unlocks the desktop only when the voice matches. An optional
+PIN is available as a fallback.
 
-![Platform](https://img.shields.io/badge/Platform-Windows-blue)
-![Offline](https://img.shields.io/badge/Mode-Offline-green)
-![Security](https://img.shields.io/badge/Focus-Security-red)
+Everything runs offline. Audio is processed in memory and is never written to
+disk; only derived speaker embeddings are stored, encrypted with a
+DPAPI-protected key on Windows.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![TensorFlow](https://img.shields.io/badge/TensorFlow-2.15+-orange.svg)](https://tensorflow.org/)
-[![PyQt5](https://img.shields.io/badge/PyQt5-5.15+-green.svg)](https://pypi.org/project/PyQt5/)
-[![Security](https://img.shields.io/badge/Security-AES--256--GCM-red.svg)](https://en.wikipedia.org/wiki/Advanced_Encryption_Standard)
-[![Voice Auth](https://img.shields.io/badge/Voice%20Auth-99.2%25%20Accuracy-brightgreen.svg)](#)
-[![Windows](https://img.shields.io/badge/Windows-10%2F11-blue.svg)](https://www.microsoft.com/windows/)
-[![Linux](https://img.shields.io/badge/Linux-Ubuntu%2020%2B-orange.svg)](https://ubuntu.com/)
-[![macOS](https://img.shields.io/badge/macOS-11%2B-lightgrey.svg)](https://www.apple.com/macos/)
-[![Status](https://img.shields.io/badge/Status-Enterprise%20Ready-success.svg)](#)
-[![AI Model](https://img.shields.io/badge/AI-CNN%2BLSTM%2BTransformer-purple.svg)](#)
-[![Biometric](https://img.shields.io/badge/Biometric-Multi--Modal-blue.svg)](#)
-
-</div>
-
-
-
-<p align="center">
-  <strong>Windows voice authentication and voice biometric security system for admin controlled voice lock and offline voice recognition on Windows.</strong>
-</p>
-
-<p align="center">
-  Next-generation security platform featuring advanced speaker recognition, real-time deepfake detection, behavioral analytics, and zero-trust architecture with military-grade encryption. This system provides offline voice recognition for Windows and admin-trained user access.
-</p>
+> **Scope:** this is an application-level session lock. It runs **after** you
+> sign in to Windows and gates access to the desktop session. It is **not** a
+> Windows Credential Provider, it does not replace the Windows sign-in screen,
+> and it cannot protect a powered-off or pre-logon machine. `Ctrl+Alt+Del`
+> always remains available as the recovery path.
 
 ---
 
-<!-- SEO META TAGS FOR HTML DOCS -->
-<meta name="description" content="Windows voice-based biometric authentication system with admin-trained user access and offline security">
-<meta name="keywords" content="Windows voice authentication, voice biometric lock, admin controlled security, offline voice recognition Windows">
-<!-- END META TAGS -->
+## What is real in this build
 
----
+| Component | Implementation |
+| --- | --- |
+| Microphone capture | `sounddevice` / PortAudio, 16 kHz mono with resampling fallback |
+| Speaker model | Pretrained **SpeechBrain ECAPA-TDNN** (`speechbrain/spkrec-ecapa-voxceleb`), 192-D embeddings |
+| Scoring | Cosine similarity against every enrolled sample plus the centroid |
+| Threshold | Calibrated per user from enrollment consistency |
+| Liveness | DSP checks (pitch variation, spectral dynamics, echo, clipping, entropy) |
+| PIN fallback | PBKDF2-HMAC-SHA256, 480,000 iterations, per-user salt, constant-time compare |
+| Lockout | Persistent failed-attempt state, atomic JSON, configurable duration |
+| Storage | Fernet (AES-128-CBC + HMAC) via `cryptography`; master key wrapped with Windows DPAPI |
+| Audit log | Append-only encrypted JSON lines (scores and decisions, never audio) |
+| Kiosk | Low-level keyboard hook blocking Win/Alt+Tab/Alt+F4/Ctrl+Esc/Ctrl+Shift+Esc, taskbar hide |
+| Windows lock | `user32!LockWorkStation` after repeated failures |
+| Autostart | Per-user `HKCU\...\Run` entry, no admin required |
 
-## 🚀 Latest Release - v3.0 Enterprise Edition
+The old untrained Keras/TensorFlow model, face/iris models, cloud sync,
+notifications, and "quantum" claims are not part of the product path. Those
+modules remain in the repository for reference and are documented as
+experimental; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**[Download Sivaji Security System v3.0 (.exe) from GitHub Releases](https://github.com/kranthikiran885366/voice-based-system-unlock/releases/latest)**
+## Requirements
 
-### What's New in v3.0:
-- 🧠 **Transformer-based AI Models** - 99.2% accuracy with attention mechanisms
-- 🛡️ **Quantum-Resistant Encryption** - Post-quantum cryptography implementation
-- 🎭 **Advanced Deepfake Detection** - Real-time synthetic voice detection
-- 🔄 **Behavioral Analytics** - Continuous authentication via typing patterns
-- 🌐 **Multi-Platform Support** - Windows, Linux, macOS compatibility
-- 📱 **Mobile Integration** - iOS/Android companion apps
-- ☁️ **Cloud Sync** - Encrypted biometric data synchronization
-- 🏢 **Enterprise Dashboard** - Centralized management console
+- Windows 10 or Windows 11
+- Python 3.10, 3.11, or 3.12 (tested on 3.11.9)
+- A microphone the current user can access
+- ~800 MB disk for PyTorch, SpeechBrain, and the ~85 MB model
+- No administrator rights for normal use
 
-See [README_WINDOWS.md](windows/README_WINDOWS.md) for platform-specific installation guides.
+## Install
 
+### Option A: installer (recommended for users)
 
-## 📦 GitHub Releases & Packages
+Download `VoxLock-<version>-setup.exe` from a release, run it, and
+launch **VoxLock** from the Start Menu. The installer is per-user, needs
+no administrator rights, and installs to
+`%LOCALAPPDATA%\Programs\VoxLock`.
 
-### Releases
-Download the latest Windows Locker executable and assets from the GitHub Releases page:
+The first launch opens a setup wizard: choose a profile name and microphone,
+record five samples, optionally set a PIN, and enable sign-in autostart.
 
-**[Go to Releases](https://github.com/kranthikiran885366/windows-voice-passphrase-biometric-lock/releases)**
+### Option B: from source
 
-### Packages
-Publish and share Python packages for Windows Locker using GitHub Packages or PyPI:
+```powershell
+git clone <your-repo-url> "windows lock project"
+cd "windows lock project"
 
-**[Go to Packages](https://github.com/kranthikiran885366/windows-voice-passphrase-biometric-lock/packages)**
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 
-See [GitHub documentation](https://docs.github.com/en/packages) for publishing instructions.
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 
-
-## 📋 Overview
-
-<div align="center">
-
-Sivaji AI Security System is a comprehensive enterprise security platform that:
-- 🎯 **Multi-Modal Authentication** - Voice, face, iris, and behavioral biometrics (99.2%+ accuracy)
-- 🔍 **Advanced Threat Detection** - Real-time deepfake, spoofing, and synthetic media detection
-- 🔐 **Quantum-Resistant Security** - Post-quantum cryptography with AES-256-GCM encryption
-- 🎆 **Zero-Trust Architecture** - Continuous verification and behavioral analytics
-- 🔄 **Cross-Platform Integration** - Windows, Linux, macOS, iOS, Android support
-- 🏢 **Enterprise Management** - Centralized dashboard with role-based access control
-- 🆘 **Emergency Protocols** - Multi-layer developer fail-safe with quantum-safe backup
-- 🎬 **Cinematic Interface** - Sivaji-inspired UI with real-time biometric visualization
-- ☁️ **Cloud-Native** - Hybrid deployment with encrypted synchronization
-- 📊 **Analytics & Compliance** - Advanced reporting with GDPR/HIPAA compliance
-
-</div>
-
----
-
-## 🚀 Features
-
-<div align="center">
-
-| Feature | Status | Description |
-|---------|:------:|-------------|
-| **Transformer-Based AI Models** | ✅ | Advanced attention mechanisms with 99.2% accuracy |
-| **Multi-Modal Biometrics** | ✅ | Voice, face, iris, and behavioral pattern fusion |
-| **Quantum-Resistant Encryption** | ✅ | Post-quantum cryptography with AES-256-GCM |
-| **Real-Time Deepfake Detection** | ✅ | Advanced synthetic media and spoofing detection |
-| **Behavioral Analytics** | ✅ | Continuous authentication via typing and mouse patterns |
-| **Zero-Trust Architecture** | ✅ | Continuous verification with risk-based authentication |
-| **Cross-Platform Support** | ✅ | Windows, Linux, macOS, iOS, Android compatibility |
-| **Enterprise Dashboard** | ✅ | Centralized management with role-based access control |
-| **Cloud Synchronization** | ✅ | Encrypted biometric data sync across devices |
-| **Advanced Liveness Detection** | ✅ | Multi-spectral analysis with 3D depth sensing |
-| **Developer Fail-Safe v3.0** | ✅ | Quantum-safe emergency access with hardware tokens |
-| **Compliance Framework** | ✅ | GDPR, HIPAA, SOX, PCI-DSS compliance modules |
-| **Threat Intelligence** | ✅ | Real-time threat feeds and adaptive security |
-| **Audit & Forensics** | ✅ | Comprehensive logging with blockchain integrity |
-| **Mobile Integration** | ✅ | iOS/Android companion apps with push notifications |
-| **API Gateway** | ✅ | RESTful APIs with OAuth 2.0 and rate limiting |
-
-</div>
-
----
-
-## 🚀 Quick Start
-
-<div align="center">
-
-### 1. Install Dependencies
-```bash
-# For end users (recommended)
-pip install -r requirements-release.txt
-
-# For developers and contributors
-pip install -r requirements.txt
-
-# For enterprise deployment
-pip install -r requirements-enterprise.txt
+python main.py setup
+python main.py onboard
 ```
 
-### 2. Initialize Security System v3.0
-```bash
-# Setup quantum-resistant security
-python main.py --mode setup-quantum-security
+`setup` creates the runtime folders, initializes the encryption key, and
+downloads the pretrained speaker model once. `onboard` opens the GUI wizard. If
+you prefer the command line, use `enroll` below.
 
-# Initialize master key with hardware token support
-python main.py --mode init-master-key --hardware-token
+### Enroll a voice
 
-# Setup developer fail-safe v3.0
-python main.py --mode setup-developer-secret --quantum-safe
+```powershell
+python main.py enroll --user alex
 ```
 
-### 3. Multi-Modal Enrollment
-```bash
-# Voice enrollment with liveness detection
-python main.py --mode enroll --username "user" --biometric voice
+You will be asked to read five short sentences. Use the same microphone and a
+quiet room for every sample. The pipeline rejects clips that are too short,
+silent, clipping, fail liveness, or are inconsistent with each other. A
+per-user threshold is calibrated from the weakest same-speaker pair.
 
-# Face enrollment with 3D depth sensing
-python main.py --mode enroll --username "user" --biometric face
+### Add a PIN fallback
 
-# Behavioral pattern enrollment
-python main.py --mode enroll --username "user" --biometric behavior
+```powershell
+python main.py setup-pin --user alex
 ```
 
-### 4. Authentication Options
-```bash
-# Standard voice authentication
-python main.py
+PINs are 6-12 digits and are never stored in plaintext.
 
-# Multi-modal authentication
-python main.py --multi-modal --risk-adaptive
+### Try the lock screen
 
-# Enterprise mode with dashboard
-python main.py --enterprise --dashboard
+```powershell
+python main.py auth --user alex
 ```
 
-</div>
+Speak the sentence shown on screen. On success the window closes and the
+process exits with code `0`. On failure you can retry or use the PIN. After the
+configured number of failures the session is locked with
+`LockWorkStation`, and the Windows password becomes the recovery path.
 
----
+### Start automatically at sign-in
 
-## 🛡️ Developer Fail-Safe System
-
-<div align="center">
-
-### What is it?
-An emergency access mechanism that activates ONLY when:
-- 🎤 Microphone hardware fails
-- 🤖 AI model crashes
-- 🔊 Voice authentication system becomes unavailable
-- ⚠️ Critical system errors occur
-
-</div>
-
-### How to Use (Developer Only)
-
-#### Step 1: Request One-Time Key (OTK)
-```bash
-python main.py --mode request-otk --failure-type MICROPHONE_FAILURE
-# OTK: a3f2b8c9d1e4f6a2b5c8d1e4f6a2b5c8d1e4f...
-# Valid for 15 minutes (single-use only)
+```powershell
+python main.py install-autostart --user alex
 ```
 
-#### Step 2: Input Fail-Safe Credentials
-When system failure occurs:
-1. Enter developer secret (what you know)
-2. Press Ctrl+Alt+F12+D (physical confirmation)
-3. Enter the OTK (what you have)
+This writes a per-user Run key that launches `pythonw.exe main.py --mode guard
+--user alex`. `guard` shows the lock screen and locks Windows if authentication
+fails. Remove it with:
 
-#### Step 3: Access Granted
-System announces: *"Developer override authenticated. Emergency access granted."*
-
-### Security Properties
-
-<div align="center">
-
-| Factor | Type | Security |
-|--------|------|----------|
-| **Developer Secret** | Knowledge | PBKDF2-SHA256 hashed, 100,000 iterations |
-| **One-Time Key** | Possession | 32-byte cryptographic random, 15-minute validity |
-| **Physical Confirmation** | Presence | Ctrl+Alt+F12+D key sequence |
-
-**Rate Limits:**
-- Maximum 3 uses per session
-- 30-minute maximum duration
-- Failed attempts logged and encrypted
-- Tamper detection enabled
-
-</div>
-
----
-
-## 💻 System Requirements
-
-<div align="center">
-
-| Component | Minimum | Recommended | Enterprise |
-|-----------|---------|-------------|------------|
-| **OS** | Windows 10, Ubuntu 18.04, macOS 10.15 | Windows 11, Ubuntu 22.04, macOS 13+ | Windows Server 2022, RHEL 9 |
-| **Python** | 3.9+ | 3.11+ | 3.11+ |
-| **RAM** | 8GB | 16GB | 32GB+ |
-| **Storage** | 10GB | 50GB | 500GB+ |
-| **CPU** | 4 cores | 8 cores | 16+ cores |
-| **GPU** | Optional | NVIDIA RTX 3060+ | NVIDIA A100+ |
-| **Microphone** | Standard USB | Professional XLR | Array microphone |
-| **Camera** | 720p webcam | 1080p with IR | 4K with depth sensor |
-| **Network** | Broadband | Gigabit | 10Gbps+ |
-| **Security** | TPM 2.0 | Hardware token | HSM module |
-
-</div>
-
----
-
-## 📁 Project Structure
-
-```
-windows-locker/
-├── main.py                              # Entry point
-├── requirements.txt                     # Dependencies
-├── README.md                            # Main documentation
-│
-├── security/
-│   ├── developer_failsafe.py           # Developer fail-safe system
-│   ├── encryption.py                   # AES-256 encryption (Enhanced)
-│   ├── audit_logger.py                 # Encrypted logging
-│   ├── lockout_manager.py              # Failed attempt tracking
-│   ├── threat_detection.py             # Threat analysis
-│   ├── notification_system.py          # Email/SMS alerts
-│   └── credentials/
-│       └── .master_key                 # Secure master key storage
-│
-├── ui/
-│   ├── lockscreen.py                   # Main authentication UI
-│   ├── waveform_animation.py          # Audio visualization
-│   ├── avatar_system.py               # 3D avatar
-│   └── styles.py                      # Cinematic styling
-│
-├── voice_auth/
-│   ├── voice_processor.py             # MFCC feature extraction
-│   ├── liveness_detector.py           # Playback detection
-│   ├── facial_liveness_detector.py    # Face liveness
-│   ├── enrollment_pipeline.py         # User enrollment
-│   ├── verification_pipeline.py       # Voice verification
-│   ├── multi_biometric_verification.py # Multi-modal auth
-│   └── passive_authentication.py      # Behavior monitoring
-│
-├── ai_models/
-│   ├── speaker_model.py               # CNN+LSTM architecture (Enhanced)
-│   ├── face_recognition_model.py      # Face recognition
-│   ├── iris_recognition_model.py      # Iris recognition
-│   ├── model_inference.py             # Real-time inference
-│   └── train_model.py                 # Training script
-│
-├── data/
-│   └── failsafe_state.enc             # Encrypted system state backup
-│
-├── config/
-│   └── system_config.py               # Configuration management
-│
-├── windows/
-│   ├── windows_integration.py         # Registry setup
-│   ├── startup_script.py              # Pre-login execution
-│   ├── README_WINDOWS.md              # Windows build & install guide
-│   └── app_icon.ico                   # Windows app icon
-│
-├── docs/
-│   ├── DEVELOPER_OVERRIDE.md          # Fail-safe documentation
-│   ├── SYSTEM_ARCHITECTURE.md         # Technical design
-│   ├── ALGORITHMS_USED.md             # Math & algorithms
-│   ├── SECURITY_MODEL.md              # Threat model
-│   ├── THREAT_MODEL.md                # Attack analysis
-│   ├── UI_UX_DESIGN.md                # Design specs
-│   ├── WINDOWS_INTEGRATION.md         # Windows setup
-│   └── FUTURE_ENHANCEMENTS.md         # Roadmap
-│
-└── demo/
-    └── DEMO.md                        # Usage examples
+```powershell
+python main.py uninstall-autostart
 ```
 
----
+## Commands
 
-## 🖥️ CLI Commands
+| Command | Purpose |
+| --- | --- |
+| `python main.py setup` | Prepare folders, key, and model |
+| `python main.py onboard` | Open the first-run GUI setup wizard |
+| `python main.py launch` | Wizard when no profile exists, otherwise the lock screen |
+| `python main.py enroll --user NAME` | Enroll a voice profile |
+| `python main.py auth --user NAME` | Show the lock screen |
+| `python main.py guard --user NAME` | Autostart mode; locks Windows on failure |
+| `python main.py lock` | Lock the Windows workstation |
+| `python main.py setup-pin --user NAME` | Set the PIN fallback |
+| `python main.py verify-pin --user NAME` | Verify a PIN from the CLI |
+| `python main.py verify-file --user NAME --file clip.wav` | Verify a WAV file |
+| `python main.py evaluate --user NAME --genuine DIR --impostor DIR` | Measure FAR/FRR/EER on labelled clips |
+| `python main.py status` | Model, users, PIN, and autostart status |
+| `python main.py doctor` | Environment and dependency diagnostics (`--load-model` also loads ECAPA, `--skip-hardware` skips the microphone check on headless machines) |
+| `python main.py devices` | List microphone input devices |
+| `python main.py download-models [--force]` | Fetch the speaker model |
+| `python main.py models` | Show model status and size |
+| `python main.py config --show` | Print effective configuration |
+| `python main.py config --set security.max_failed_attempts=3 --save` | Change a setting |
+| `python main.py install-autostart --user NAME` | Enable sign-in autostart |
+| `python main.py uninstall-autostart` | Disable autostart |
+| `python main.py audit --user NAME --limit 20` | Print recent audit entries |
+| `python main.py backup` | Create a passphrase-encrypted backup |
+| `python main.py backup-info --input FILE` | Show backup metadata |
+| `python main.py restore --input FILE` | Restore profiles from a backup |
+| `python main.py rotate-key` | Rotate the master key and re-encrypt data |
+| `python main.py support-bundle` | Create a diagnostics zip with no secrets |
+| `python main.py reset-user --user NAME` | Remove profile, PIN, and lockout state |
+| `python main.py version` | Print version |
 
-### Authentication
-```bash
-python main.py                          # Normal authentication
-python main.py --enable-face            # Multi-biometric (face)
-python main.py --enable-iris            # Multi-biometric (iris)
+The previous `--mode ...` interface is still accepted for scripts
+(`auth`, `enroll`, `guard`, `setup`, `test`, `config`, `setup-pin`,
+`verify-pin`, `lock`, `status`, `download-models`).
+
+## Measured behaviour
+
+These numbers come from a repeatable local test using two Windows SAPI voices
+(`Microsoft David` and `Microsoft Zira`) and the real ECAPA model. They are a
+sanity check, not a benchmark or an accuracy guarantee.
+
+| Check | Result |
+| --- | --- |
+| David enrollment (5 clips) | consistency 0.915, calibrated threshold 0.795 |
+| David held-out clip | similarity 0.940 → accepted |
+| Zira held-out clip | similarity 0.592 → rejected |
+| Liveness on speech | 0.80-0.89 |
+| Liveness on silence | 0.30 |
+| Liveness on white noise | 0.63 (above threshold; this is a heuristic, not anti-spoofing) |
+
+Run the same checks yourself with `python -m pytest tests -q`.
+
+These synthetic numbers are not a product accuracy claim. To measure your own
+profile with real recordings, collect two folders of WAV files (the enrolled
+speaker and other speakers) and run:
+
+```powershell
+python main.py evaluate --user alex --genuine data\eval\alex --impostor data\eval\others
 ```
 
-### Developer Fail-Safe & Security
-```bash
-python main.py --mode setup-developer-secret     # Setup secret
-python main.py --mode init-master-key            # Initialize master key
-python main.py --mode request-otk --failure-type MICROPHONE_FAILURE  # Generate OTK
-python main.py --mode check-failsafe-status      # Check status
-python main.py --mode backup-system-state        # Create encrypted backup
-python main.py --mode restore-system-state       # Restore from backup
-python main.py --mode disable-failsafe           # Disable
-```
+The report shows FAR and FRR at the profile threshold, plus the equal-error
+rate (EER). Use `--json report.json` for the full per-clip breakdown. Publish
+those numbers before making any accuracy claim.
 
-### Enrollment & Configuration
-```bash
-python main.py --mode enroll --username "newuser"  # Enroll voice
-python main.py --mode config                       # Configure system
-python main.py --mode test                         # Run diagnostics
-```
+## Configuration
 
----
+Settings live in `config/system_config.json` and are loaded into dataclasses in
+`config/system_config.py`. Unknown keys are ignored so newer config files do
+not break older builds.
 
-## 📚 Documentation
+Important values:
 
-<div align="center">
+- `security.max_failed_attempts` (default 5)
+- `security.lockout_duration_minutes` (default 15)
+- `security.lock_on_max_attempts` (default true)
+- `security.liveness_threshold` (default 0.45)
+- `security.min_audio_seconds` (default 1.5)
+- `audio.input_device` (default null = system default)
+- `enrollment.min_samples` (default 4)
+- `enrollment.threshold_margin` (default 0.12)
+- `ui.kiosk` / `ui.hide_taskbar` (default true)
 
-| Document | Description |
-|----------|-------------|
-| **DEVELOPER_OVERRIDE.md** | Complete fail-safe guide, activation process, best practices |
-| **SYSTEM_ARCHITECTURE.md** | System design, module interactions, data flow |
-| **ALGORITHMS_USED.md** | MFCC, CNN+LSTM, liveness detection math |
-| **SECURITY_MODEL.md** | Encryption, threat model, compliance |
-| **THREAT_MODEL.md** | Attack analysis, mitigations, security testing |
-| **UI_UX_DESIGN.md** | Interface design, color scheme, animations |
-| **WINDOWS_INTEGRATION.md** | Windows setup, registry modifications |
-| **FUTURE_ENHANCEMENTS.md** | Planned features, research directions |
+## Where data lives
 
-</div>
-
----
-
-## 📊 Performance Metrics v3.0
-
-<div align="center">
-
-| Metric | v2.1 | v3.0 Target | v3.0 Achieved | Status |
-|--------|:----:|:-----------:|:-------------:|:------:|
-| **Authentication Time** | ~1.5s | <1s | ~0.8s | ✅ |
-| **Voice Accuracy** | 98.5% | ≥99% | 99.2% | ✅ |
-| **Multi-Modal Accuracy** | N/A | ≥99.5% | 99.7% | ✅ |
-| **False Acceptance Rate** | ~0.2% | <0.1% | ~0.05% | ✅ |
-| **False Rejection Rate** | ~1.5% | <1% | ~0.8% | ✅ |
-| **Deepfake Detection** | N/A | ≥95% | 97.3% | ✅ |
-| **Liveness Detection** | 90% | ≥95% | 96.8% | ✅ |
-| **Throughput (users/sec)** | 10 | 100+ | 150+ | ✅ |
-| **Latency (ms)** | 800 | <500 | ~320 | ✅ |
-| **Uptime** | 99.5% | 99.9% | 99.95% | ✅ |
-
-</div>
-
----
-
-## 🔒 Security Highlights
-
-<div align="center">
-
-- 🔐 **Zero-Knowledge Voice Storage** - Only encrypted embeddings stored
-- 🎤 **Liveness Detection** - 90%+ effectiveness against playback attacks
-- 🔒 **Military-Grade Encryption** - AES-256-GCM for all sensitive data
-- 📄 **Audit Trail** - Every access attempt logged and encrypted
-- ⚙️ **Tamper Detection** - HMAC verification of all encrypted data
-- 🆘 **Emergency Recovery** - Developer fail-safe for system failures
-
-</div>
-
----
-
-## 🎯 Use Cases
-
-<div align="center">
-
-- 🎓 Final-year university capstone projects
-- 🔬 AI/ML research demonstrations
-- 🏢 Enterprise security deployments
-- 🛡️ Cybersecurity training and demos
-- 🎤 Voice biometrics research
-- 🖥️ Pre-login authentication system
-- 🏛️ Government security applications
-- 🔍 Advanced authentication research
-
-</div>
-
----
-
-## 🔧 Troubleshooting
-
-<div align="center">
-
-| Issue | Solution |
-|-------|----------|
-| **"Microphone unavailable"** | Check microphone permissions, test with `python main.py --mode test`, use developer fail-safe |
-| **"Model failed to load"** | Ensure TensorFlow installed correctly, verify GPU drivers, run diagnostics |
-| **"Too many failed attempts"** | System locked for 15 minutes, try again after lockout expires |
-| **"Developer fail-safe issues"** | Verify secret, check OTK expiry, ensure correct key sequence |
-
-</div>
-
----
-
-## 📋 Compliance & Standards
-
-<div align="center">
-
-- 🛡️ NIST SP 800-63B (Authentication)
-- 🔒 ISO/IEC 27001 (Information Security)
-- 🛡️ GDPR Article 32 (Data Protection)
-- 📋 FTC Biometric Privacy Standards
-
-</div>
-
----
-
-## 🤝 Contributing
-
-Contributions welcome! Please refer to [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
-
----
-
-## 📄 License
+All paths are relative to the project folder (or the executable folder for a
+packaged build):
 
 ```
-MIT License
-
-Copyright (c) 2025 Sivaji Security System
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+security/credentials/.master_key      DPAPI-wrapped encryption key
+security/credentials/.pin_hashes      PBKDF2 PIN hashes
+security/credentials/<user>.enc       encrypted voice profile
+security/pin_state.json               PIN lockout state
+security/lockout.json                 failed-attempt state
+security/logs/audit.log               encrypted audit entries
+logs/app.log                          application log (no audio)
+ai_models/pretrained/                 downloaded speaker model (git-ignored)
 ```
 
----
+Deleting `.master_key` makes existing profiles unreadable. Use
+`python main.py reset-user --user NAME` and re-enroll instead of deleting keys.
 
-## ⚠️ Disclaimer
+Back up and restore:
 
-This is a research/educational project. For production deployment:
-- Perform security audit with professional pentesting team
-- Validate with larger datasets (1000+ speakers)
-- Implement backup authentication mechanisms
-- Test extensively on target Windows systems
-- Deploy fail-safe key securely (HSM recommended)
+```powershell
+python main.py backup --output D:\backups\voice-lock.svlbak
+python main.py restore --input D:\backups\voice-lock.svlbak
+```
 
----
+The backup is sealed with a passphrase you choose. It contains the unwrapped
+master key, so treat the file and passphrase as secrets. `rotate-key` re-encrypts
+profiles and the audit log and keeps a copy of the old files under
+`data/backups/`.
 
-## 🆕 Recent Updates (v3.0 Enterprise Edition)
+## Security boundary
 
-<div align="center">
+Read [docs/SECURITY.md](docs/SECURITY.md) before relying on this for anything
+important. In short:
 
-### 🆕 Major Features:
-- 🧠 **Transformer AI Models**: Attention-based architecture with 99.2% accuracy
-- 🔐 **Quantum-Resistant Crypto**: Post-quantum encryption algorithms
-- 🎭 **Advanced Deepfake Detection**: Real-time synthetic media identification
-- 🔄 **Behavioral Analytics**: Continuous authentication via user patterns
-- 🌐 **Cross-Platform Support**: Windows, Linux, macOS, iOS, Android
-- 📱 **Mobile Integration**: Companion apps with push notifications
-- ☁️ **Cloud Synchronization**: Encrypted multi-device biometric sync
-- 🏢 **Enterprise Dashboard**: Centralized management and analytics
+- The lock screen is a normal user-mode process. A user who can run code as
+  that Windows user can terminate it.
+- The kiosk hook blocks common shortcuts, not every shortcut and not
+  `Ctrl+Alt+Del`. It is a deterrent, not a security boundary.
+- Voice is a convenience factor here. It is not a substitute for a Windows
+  password, full-disk encryption, or a hardware security key.
+- The liveness check raises the cost of a replay but is not a certified
+  anti-spoofing system.
+- The audit log is tamper-evident only in the sense that Fernet authentication
+  rejects modified entries; an attacker with write access can delete the file.
 
-### 🔒 Security Enhancements:
-- 🔐 **Zero-Trust Architecture**: Continuous verification framework
-- 🛡️ **Threat Intelligence**: Real-time security feeds integration
-- 📊 **Compliance Modules**: GDPR, HIPAA, SOX, PCI-DSS support
-- 🔍 **Advanced Forensics**: Blockchain-based audit trails
-- 🎯 **Risk-Based Auth**: Adaptive authentication based on context
-- 📱 **Hardware Token Support**: FIDO2/WebAuthn integration
+For stronger isolation, use a standard user account, BitLocker, Windows Hello,
+and Windows account lockout policy alongside this app.
 
-### 🚀 Performance Improvements:
-- ⚡ **Sub-second Authentication**: <0.8s average response time
-- 📊 **150+ Users/Second**: Massive scalability improvements
-- 💾 **Optimized Models**: 60% smaller footprint, 3x faster inference
-- 🌐 **Edge Computing**: Local processing with cloud backup
+## Development
 
-</div>
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest tests -q
+```
 
----
+The test suite covers encryption round-trips and tamper rejection, PIN hashing
+and persistent lockout, profile storage, configuration compatibility, embedding
+math, liveness separation, and a real ECAPA enrollment/verification test with
+synthesized speech. Tests run in temporary directories and never touch your
+real profiles.
 
-<div align="center">
+Build a Windows distribution:
 
-**Built with ❤️ for final-year projects, research demos, and enterprise security prototypes.**
+```powershell
+.\build_windows_exe.bat
+```
 
-**Last Updated**: January 2025 | **Version**: 3.0 (Enterprise Edition with Quantum-Resistant Security)
+The PyInstaller spec bundles the model and config, and writes a one-folder
+build to `dist/VoxLock`.
 
-</div>
+The executable is windowed. Run commands from a terminal so the app can attach
+to it (`.\VoxLock.exe doctor`); otherwise output goes to `logs/app.log`
+next to the executable.
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for project layout,
+[docs/STATUS.md](docs/STATUS.md) for current completeness and known gaps,
+[docs/RELEASING.md](docs/RELEASING.md) for the release process,
+[docs/PRIVACY.md](docs/PRIVACY.md) for data handling,
+[docs/SUPPORT.md](docs/SUPPORT.md) for support, and
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) for common issues.
+
+## License
+
+MIT for VoxLock's own code. See [LICENSE](LICENSE) for third-party notices;
+PyQt5 is GPL-3.0/commercial dual-licensed, which affects proprietary
+distribution.
+
+VoxLock is published by **VoxLock Labs**.

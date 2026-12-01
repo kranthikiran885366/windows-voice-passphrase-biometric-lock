@@ -28,8 +28,8 @@ If applicable, add screenshots to help explain your problem.
 
 **Environment (please complete the following information):**
 - OS: [e.g. Windows 11]
-- Python Version: [e.g. 3.9.7]
-- Project Version: [e.g. 2.0.0]
+- Python Version: [e.g. 3.11.9]
+- Project Version: [e.g. 1.0.0]
 - Installation Method: [Source/Windows Executable]
 
 **Security Impact**

@@ -1,110 +1,107 @@
 # Changelog
 
-All notable changes to the Sivaji Security System will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [2.0.0] - 2025-01-15
-
-### Added
-- **Developer Fail-Safe System** - Multi-layer emergency access mechanism
-- **Windows Executable** - Standalone `windows_locker.exe` for easy deployment
-- **Multi-Biometric Support** - Face and iris recognition integration
-- **Advanced Threat Detection** - 7-factor threat analysis engine
-- **Notification System** - Email, SMS, and push notifications
-- **Passive Authentication** - Behavioral biometrics monitoring
-- **3D Avatar System** - OpenGL-based animated avatar
-- **Comprehensive Documentation** - 10+ detailed guides
-- **CLI Interface** - Complete command-line management
-- **System Diagnostics** - Built-in testing and health checks
-
-### Enhanced
-- **Liveness Detection** - 6-factor anti-spoofing (F0, spectral, echo, noise, clipping, flatness)
-- **Encryption** - AES-256-GCM with HMAC verification
-- **Audit Logging** - Encrypted, tamper-proof event logging
-- **UI/UX** - Cinematic Sivaji-style interface with animations
-- **Voice Processing** - Advanced MFCC with delta features
-- **Model Architecture** - CNN+LSTM for 98%+ accuracy
-
-### Security
-- **Developer Fail-Safe** - 3-factor authentication (secret + OTK + physical)
-- **Tamper Detection** - HMAC verification of all encrypted data
-- **Rate Limiting** - Failed attempt lockouts and usage limits
-- **Secure Storage** - All biometric data encrypted at rest
-- **Audit Trail** - Complete logging of all security events
-
-### Windows Integration
-- **Registry Hooks** - Startup integration
-- **Pre-login Support** - Early system authentication
-- **Power Management** - Screen timeout control
-- **Desktop Locking** - Automatic lockout on failure
-
-## [1.0.0] - 2024-12-01
-
-### Added
-- Initial release
-- Basic voice authentication
-- MFCC feature extraction
-- Simple CNN model
-- PyQt5 UI
-- Basic encryption
-
-### Known Issues
-- Limited liveness detection
-- No fail-safe mechanism
-- Basic threat detection
-- Windows integration incomplete
+All notable changes to VoxLock are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Planned
-- **Hardware Integration** - TPM and HSM support
-- **Cloud Features** - Remote audit logging
-- **Mobile App** - iOS/Android companion
-- **Advanced Biometrics** - Gait and palm recognition
-- **Enterprise Features** - Multi-user management
+### Added
 
----
+- First-run GUI setup wizard (`onboard` / `launch`) with microphone picker, five
+  live samples, PIN fallback, and optional sign-in autostart.
+- `evaluate` command that reports FAR, FRR, and EER for labelled genuine and
+  impostor WAV folders, with an optional JSON report.
+- Passphrase-encrypted `backup`/`restore` bundles that include the unwrapped
+  master key so a profile can be restored on another PC.
+- `rotate-key` command that re-encrypts profiles and the audit log with a new
+  master key, with a full rollback copy.
+- `support-bundle` command that packages diagnostics and the app log without
+  profiles, keys, PIN hashes, or raw audit entries.
+- Per-user Inno Setup installer and `scripts/sign_release.ps1` signing helper.
+- Release workflow that builds, smoke-tests, installs, signs when secrets are
+  present, and publishes checksums.
+- Privacy notice, support guide, release guide, and a git-history purge script.
+- Accessibility labels on the wizard and lock screen controls.
 
-## Download Links
+### Changed
 
-### Windows Executable
-- **Latest**: [windows_locker.exe](https://github.com/yourusername/sivaji-ai-security/releases/latest/download/windows_locker.exe)
-- **v2.0.0**: [windows_locker_v2.0.0.exe](https://github.com/yourusername/sivaji-ai-security/releases/download/v2.0.0/windows_locker.exe)
+- Renamed the product from Sivaji VoiceLock to **VoxLock**, published by
+  **VoxLock Labs**. The executable is now `VoxLock.exe`; install paths,
+  shortcuts, the autostart entry, and release artifacts use the new name.
+- Executables and the installer now carry publisher/version metadata
+  (`CompanyName`, `ProductName`, `FileDescription`, `LegalCopyright`).
+- Packaged builds started without arguments now open the setup wizard or lock
+  screen instead of printing help.
 
-### Source Code
-- **Latest**: [Source ZIP](https://github.com/yourusername/sivaji-ai-security/archive/refs/heads/main.zip)
-- **v2.0.0**: [v2.0.0.tar.gz](https://github.com/yourusername/sivaji-ai-security/archive/refs/tags/v2.0.0.tar.gz)
+## [1.0.0] - 2026-11-26
 
----
+First honest, end-to-end release of the post-logon voice session lock.
 
-## Migration Guide
+### Added
 
-### From v1.x to v2.0
+- Real microphone capture through `sounddevice`/PortAudio, with device
+  selection, silence-based stop, and resampling fallback.
+- Pretrained **SpeechBrain ECAPA-TDNN** speaker model
+  (`speechbrain/spkrec-ecapa-voxceleb`, 192-D embeddings), downloaded once and
+  run offline.
+- Enrollment pipeline with quality gates, liveness gates, consistency checks,
+  and per-user threshold calibration.
+- Verification pipeline with quality/liveness checks, cosine scoring against
+  all enrolled samples and the centroid, and a per-user threshold.
+- Encrypted profile store with atomic writes; raw audio is never persisted.
+- Windows-safe encryption: DPAPI-wrapped master key, no POSIX mode checks on
+  Windows, no implicit decryption TTL.
+- PBKDF2-HMAC-SHA256 PIN fallback with persistent lockout.
+- Persistent failed-attempt lockout with atomic state and expiry.
+- Encrypted, thread-safe audit log with statistics.
+- PyQt5 lock screen with real capture, warmup worker, PIN mode, lockout, and
+  honest status messages.
+- User-mode kiosk: low-level keyboard hook and taskbar hiding, removed on exit.
+- Windows integration: `LockWorkStation`, per-user autostart, single-instance
+  mutex, diagnostics.
+- New CLI with `setup`, `enroll`, `auth`, `guard`, `lock`, `doctor`, `status`,
+  `devices`, `models`, `download-models`, `setup-pin`, `verify-pin`,
+  `verify-file`, `reset-user`, `config`, `install-autostart`,
+  `uninstall-autostart`, `audit`, and `version`. Legacy `--mode` flags remain
+  accepted.
+- `doctor --load-model` loads the ECAPA checkpoint so packaged builds can be
+  validated end to end.
+- The windowed packaged build attaches to the terminal that launched it, so
+  `VoxLock.exe doctor` and `enroll` work from cmd/PowerShell; otherwise
+  output goes to `logs/app.log`.
+- Pytest suite covering encryption, PINs, lockout, profiles, configuration,
+  embedding math, liveness, and a real ECAPA end-to-end test with synthesized
+  speech.
+- PyInstaller spec and build script that bundle the model and configuration.
+- Honest documentation: README, security model, architecture, deployment,
+  development, and troubleshooting.
 
-1. **Backup existing data**:
-   ```bash
-   cp -r security/credentials security/credentials.backup
-   ```
+### Changed
 
-2. **Install new version**:
-   ```bash
-   pip install -r requirements.txt
-   ```
+- Replaced the untrained Keras/TensorFlow model with the pretrained ECAPA-TDNN
+  model.
+- Removed a previously committed master key from version control and
+  regenerated it; the key file is DPAPI-wrapped and git-ignored.
+- Replaced simulated/random audio with real capture and real speech fixtures in
+  tests.
+- Replaced the no-op kiosk with a real keyboard hook and taskbar control.
+- Rewrote the lock screen without fake avatars, waveform animations, or TTS.
+- Rewrote configuration as typed dataclasses with forward-compatible loading.
+- Moved superseded overclaiming documentation to `docs/archive/legacy/`.
 
-3. **Setup developer fail-safe**:
-   ```bash
-   python main.py --mode setup-developer-secret
-   ```
+### Removed from the product path
 
-4. **Test system**:
-   ```bash
-   python main.py --mode test
-   ```
+- TensorFlow/Keras inference and training modules.
+- Face and iris authentication wiring.
+- Cloud sync, email/SMS notifications, developer fail-safe, passive
+  authentication, and the 3D avatar.
+- Next.js leftovers (archived under `docs/archive/legacy-nextjs/`).
 
-### Breaking Changes in v2.0
-- Configuration file format updated
-- New dependency requirements
-- Developer fail-safe setup required
-- Enhanced security checks
+### Known limitations
+
+- Post-logon only; not a Credential Provider and not pre-logon protection.
+- `Ctrl+Alt+Del` is never blocked; it is the recovery path.
+- Liveness is heuristic DSP, not certified anti-spoofing.
+- The kiosk is a deterrent, not a security boundary.
+- Face and iris modules remain experimental and are not imported at runtime.

@@ -1,136 +1,179 @@
-"""
-Cinematic Styling - Security System UI Theme
-Dark theme with neon accents
-"""
+"""Qt stylesheet for the VoxLock window."""
 
-STYLESHEET = """
-    /* Main window */
-    QMainWindow, QWidget {
-        background-color: #0a0e27;
-        color: #e0e0e0;
-    }
-
-    /* Glassmorphism panel for auth */
-    .glass-panel {
-        background: rgba(20, 24, 50, 0.7);
-        border-radius: 24px;
-        box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        border: 1.5px solid rgba(0, 217, 255, 0.18);
-        padding: 32px 40px;
-        margin: 0 0 32px 0;
-    }
-
-    /* Title labels */
-    QLabel#titleLabel {
-        font-size: 54px;
-        font-weight: 900;
-        color: #00d9ff;
-        text-transform: uppercase;
-        letter-spacing: 4px;
-        text-shadow: 0 2px 16px #00d9ff88;
-        margin-bottom: 8px;
-    }
-
-    /* Status text */
-    QLabel#statusLabel {
-        font-size: 28px;
-        color: #7c3aed;
-        font-weight: bold;
-        margin: 24px 0 12px 0;
-        letter-spacing: 1.5px;
-        text-shadow: 0 1px 8px #7c3aed55;
-    }
-
-    /* Random sentence to speak */
-    QLabel#sentenceLabel {
-        font-size: 20px;
-        color: #00d9ff;
-        padding: 18px 24px;
-        border: 2px solid #7c3aed;
-        border-radius: 12px;
-        background-color: #0f1535cc;
-        font-style: italic;
-        margin-bottom: 12px;
-        box-shadow: 0 2px 12px #00d9ff22;
-        transition: border 0.3s, color 0.3s;
-    }
-
-    /* Microphone indicator */
-    QLabel#micLabel {
-        font-size: 72px;
-        color: #00d9ff;
-        text-shadow: 0 2px 16px #00d9ff55;
-        margin: 12px 0;
-    }
-
-    /* Messages */
-    QLabel#messageLabel {
-        font-size: 16px;
-        color: #b0b0b0;
-        margin: 18px 0 10px 0;
-        padding: 12px 18px;
-        border-radius: 8px;
-        background: rgba(30, 30, 60, 0.4);
-        box-shadow: 0 1px 8px #0002;
-    }
-
-    /* Status indicator */
-    QLabel#statusIndicator {
-        font-size: 14px;
-        color: #00d9ff;
-        margin: 8px 0;
-    }
-
-    /* Success message */
-    QLabel#successLabel {
-        font-size: 32px;
-        color: #00ff66;
-        font-weight: bold;
-        text-shadow: 0 2px 12px #00ff6688;
-    }
-
-    /* Error/Denial message */
-    QLabel#errorLabel {
-        font-size: 28px;
-        color: #ff3333;
-        font-weight: bold;
-        text-shadow: 0 2px 12px #ff333388;
-    }
-
-    /* Modern button */
-    QPushButton {
-        background: linear-gradient(90deg, #7c3aed 0%, #00d9ff 100%);
-        color: #fff;
-        padding: 14px 36px;
-        border: none;
-        border-radius: 8px;
-        font-size: 18px;
-        font-weight: 700;
-        letter-spacing: 1.5px;
-        box-shadow: 0 2px 12px #00d9ff33;
-        transition: background 0.3s, box-shadow 0.3s, transform 0.2s;
-    }
-    QPushButton:hover {
-        background: linear-gradient(90deg, #00d9ff 0%, #7c3aed 100%);
-        box-shadow: 0 4px 24px #00d9ff66;
-        transform: scale(1.04);
-    }
-    QPushButton:pressed {
-        background: #5c27a0;
-        box-shadow: 0 1px 4px #7c3aed88;
-        transform: scale(0.98);
-    }
-"""
-
-# Color palette
 COLORS = {
-    'background': '#0a0e27',
-    'primary_accent': '#00d9ff',      # Cyan
-    'secondary_accent': '#7c3aed',    # Violet
-    'success': '#00ff66',              # Green
-    'error': '#ff3333',                # Red
-    'text_primary': '#e0e0e0',
-    'text_secondary': '#b0b0b0',
+    "background": "#0b1020",
+    "surface": "#121a2f",
+    "surface_alt": "#0f1628",
+    "border": "#243252",
+    "text": "#e8edf7",
+    "muted": "#93a1bd",
+    "accent": "#5b8cff",
+    "accent_hover": "#7aa2ff",
+    "success": "#3ddc97",
+    "danger": "#ff5c72",
+    "warning": "#ffc857",
 }
+
+STYLESHEET = f"""
+QMainWindow, QWidget#root {{
+    background-color: {COLORS['background']};
+    color: {COLORS['text']};
+}}
+
+QFrame#card {{
+    background-color: {COLORS['surface']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 16px;
+}}
+
+QLabel {{
+    color: {COLORS['text']};
+    background: transparent;
+}}
+
+QLabel#brand {{
+    color: {COLORS['text']};
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}}
+
+QLabel#subtitle {{
+    color: {COLORS['muted']};
+    font-size: 12px;
+    letter-spacing: 2px;
+}}
+
+QLabel#status {{
+    color: {COLORS['text']};
+    font-size: 24px;
+    font-weight: 600;
+}}
+
+QLabel#statusSuccess {{ color: {COLORS['success']}; font-size: 24px; font-weight: 600; }}
+QLabel#statusDanger {{ color: {COLORS['danger']}; font-size: 24px; font-weight: 600; }}
+QLabel#statusWarning {{ color: {COLORS['warning']}; font-size: 22px; font-weight: 600; }}
+
+QLabel#prompt {{
+    color: {COLORS['text']};
+    background-color: {COLORS['surface_alt']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 10px;
+    padding: 16px 18px;
+    font-size: 16px;
+    font-style: italic;
+}}
+
+QLabel#hint {{
+    color: {COLORS['muted']};
+    font-size: 13px;
+}}
+
+QLabel#attempts {{
+    color: {COLORS['muted']};
+    font-size: 12px;
+}}
+
+QProgressBar#micLevel {{
+    background-color: {COLORS['surface_alt']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 5px;
+    height: 10px;
+    text-align: center;
+}}
+QProgressBar#micLevel::chunk {{
+    background-color: {COLORS['accent']};
+    border-radius: 4px;
+}}
+
+QPushButton {{
+    background-color: {COLORS['accent']};
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    padding: 12px 20px;
+    font-size: 14px;
+    font-weight: 600;
+}}
+QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}
+QPushButton:pressed {{ background-color: #4672d6; }}
+QPushButton:focus {{
+    border: 2px solid {COLORS['text']};
+    padding: 10px 18px;
+}}
+QPushButton:disabled {{
+    background-color: #26304a;
+    color: {COLORS['muted']};
+}}
+
+QPushButton#secondary {{
+    background-color: transparent;
+    color: {COLORS['text']};
+    border: 1px solid {COLORS['border']};
+}}
+QPushButton#secondary:hover {{
+    border-color: {COLORS['accent']};
+    color: {COLORS['accent_hover']};
+}}
+
+QLineEdit {{
+    background-color: {COLORS['surface_alt']};
+    color: {COLORS['text']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 16px;
+    letter-spacing: 6px;
+}}
+QLineEdit:focus {{ border-color: {COLORS['accent']}; }}
+
+QLineEdit#textInput {{
+    letter-spacing: 0px;
+    font-size: 15px;
+}}
+
+QComboBox {{
+    background-color: {COLORS['surface_alt']};
+    color: {COLORS['text']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 14px;
+}}
+QComboBox:focus {{ border-color: {COLORS['accent']}; }}
+QComboBox QAbstractItemView {{
+    background-color: {COLORS['surface']};
+    color: {COLORS['text']};
+    selection-background-color: {COLORS['accent']};
+    border: 1px solid {COLORS['border']};
+}}
+
+QCheckBox {{
+    color: {COLORS['text']};
+    font-size: 14px;
+    spacing: 10px;
+}}
+QCheckBox::indicator {{
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    border: 1px solid {COLORS['border']};
+    background-color: {COLORS['surface_alt']};
+}}
+QCheckBox::indicator:checked {{
+    background-color: {COLORS['accent']};
+    border-color: {COLORS['accent']};
+}}
+QCheckBox:focus {{
+    color: {COLORS['accent_hover']};
+}}
+QCheckBox::indicator:focus {{
+    border: 2px solid {COLORS['text']};
+}}
+
+QFrame#divider {{
+    background-color: {COLORS['border']};
+    max-height: 1px;
+    border: none;
+}}
+"""

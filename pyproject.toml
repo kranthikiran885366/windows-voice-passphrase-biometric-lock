@@ -1,0 +1,78 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voxlock"
+version = "1.0.0"
+description = "Local, post-logon voice session lock for Windows"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "VoxLock Labs" }]
+keywords = ["voice", "speaker-verification", "windows", "security", "ecapa"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+dependencies = [
+    "numpy>=1.26,<3",
+    "scipy>=1.11,<2",
+    "librosa>=0.11,<0.12",
+    "soundfile>=0.12,<1",
+    "sounddevice>=0.4.6,<1",
+    "torch>=2.2,<3",
+    "torchaudio>=2.2,<3",
+    "speechbrain>=1.1,<1.2",
+    "cryptography>=42,<50",
+    "PyQt5>=5.15.9,<5.16",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<10",
+    "pytest-cov>=5,<8",
+    "pyinstaller>=6.10,<7",
+]
+legacy = [
+    "tensorflow>=2.14,<2.16",
+    "opencv-python>=4.8,<5",
+    "scikit-learn>=1.3,<2",
+    "matplotlib>=3.7,<4",
+    "PyOpenGL>=3.1.6,<4",
+    "pyttsx3>=2.90,<3",
+    "Twilio>=8,<10",
+    "win10toast>=0.9,<1",
+]
+
+# The supported ways to run the app are `python main.py` from a source checkout
+# and the PyInstaller one-folder build. No console-script entry point is
+# installed, because the app resolves its data directory relative to the source
+# tree or the packaged executable.
+
+[tool.setuptools]
+py-modules = ["main"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+config = ["*.json"]
+windows = ["*.ico"]
+
+[tool.setuptools.packages.find]
+include = ["ai_models*", "config*", "security*", "ui*", "voice_auth*", "windows*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "slow: tests that load the pretrained model or synthesise speech",
+]

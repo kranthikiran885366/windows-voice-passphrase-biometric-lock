@@ -1,1 +1,1 @@
-"""PyQt5 Lockscreen UI - Cinematic Interface"""
+"""PyQt5 lock screen for VoxLock."""

@@ -14,15 +14,28 @@ class LivenessDetector:
     def __init__(self, sample_rate=16000):
         self.sample_rate = sample_rate
         self.hop_length = 512
+
+    def _prepare(self, audio, sr=None):
+        audio = np.asarray(audio, dtype=np.float32)
+        if audio.ndim > 1:
+            audio = np.mean(audio, axis=1)
+        if sr is not None and sr != self.sample_rate:
+            import librosa
+            audio = librosa.resample(
+                audio, orig_sr=sr, target_sr=self.sample_rate
+            ).astype(np.float32)
+        return audio
         
     def extract_f0_contour(self, audio):
-        """Extract fundamental frequency using PYIN algorithm"""
+        """Extract fundamental frequency using the PYIN algorithm"""
         f0, voiced_flag, voiced_probs = librosa.pyin(
             audio,
             fmin=librosa.note_to_hz('C2'),  # 65 Hz
             fmax=librosa.note_to_hz('C7'),  # 2093 Hz
+            sr=self.sample_rate,
+            frame_length=2048,
             hop_length=self.hop_length,
-            trough_threshold=0.1
+            no_trough_prob=0.1,
         )
         return f0, voiced_flag, voiced_probs
     
@@ -82,17 +95,17 @@ class LivenessDetector:
         peaks, properties = signal.find_peaks(autocorr[100:600], height=0.4, distance=50)
         
         if len(peaks) > 0:
-            peak_heights = properties.get('peak_height', [])
-            echo_score = np.mean(peak_heights) if len(peak_heights) > 0 else 0
+            peak_heights = properties.get('peak_heights', [])
+            echo_score = float(np.mean(peak_heights)) if len(peak_heights) > 0 else 0.0
         else:
-            echo_score = 0
+            echo_score = 0.0
         
         echo_score = min(echo_score, 1.0)
         return echo_score
     
     def detect_background_noise_consistency(self, audio, frame_length=2048):
         """Real speech has varying background; playback is very consistent"""
-        frames = librosa.util.frame(audio, frame_length, frame_length // 2)
+        frames = librosa.util.frame(audio, frame_length=frame_length, hop_length=frame_length // 2)
         frame_energy = np.sqrt(np.sum(frames**2, axis=0))
         
         # Higher variability in background = real speech
@@ -117,7 +130,7 @@ class LivenessDetector:
         flatness_liveness = 1.0 - abs(mean_flatness - 0.3)
         return max(min(flatness_liveness, 1.0), 0.0)
     
-    def compute_liveness_score(self, audio):
+    def compute_liveness_score(self, audio, sr=None):
         """
         Compute comprehensive liveness score (0-1, higher = more likely real)
         
@@ -130,6 +143,7 @@ class LivenessDetector:
         - Spectral entropy
         """
         try:
+            audio = self._prepare(audio, sr)
             if len(audio) < self.sample_rate:  # Less than 1 second
                 return 0.2
             

@@ -1,16 +1,9 @@
 """
-SIVAJI SECURITY SYSTEM - BANK-LEVEL DEVELOPER FAIL-SAFE ACCESS MECHANISM
-=========================================================================
+Developer fail-safe (experimental, not used by the product path).
 
-Enterprise-Grade Emergency Access System:
-- Completely hidden from normal users
-- Multi-step developer authentication (3+ factors)
-- Time-bound one-time keys (15-minute validity)
-- Physical confirmation required (key sequence)
-- Encrypted, auditable, tamper-detected
-- File locking prevents race conditions
-- Auto-disables when system restored
-- Quantum-resistant encryption (Fernet)
+This module implements a multi-step emergency access flow with time-bound
+one-time keys. It is kept for reference only. It is not imported by the lock
+screen, and it should not be described as a production recovery mechanism.
 """
 
 import os
@@ -81,7 +74,7 @@ class DeveloperFailsafeManager:
         
         self._initialize_failsafe_state()
         
-        logger.info("[v0] Developer Fail-Safe Manager initialized (BANK-LEVEL SECURITY)")
+        logger.info("[v0] Developer Fail-Safe Manager initialized (experimental)")
     
     def _acquire_state_lock(self):
         """Acquire exclusive file lock for state file (prevents race conditions)"""
@@ -159,7 +152,7 @@ class DeveloperFailsafeManager:
     
     def set_developer_secret(self, secret: str) -> str:
         """
-        Set developer secret (one-time during setup) with bank-level security.
+        Set developer secret (one-time during setup).
         Uses PBKDF2-HMAC with 480,000 iterations (NIST 2024 recommendation).
         Returns: Encrypted secret hash for storage.
         """

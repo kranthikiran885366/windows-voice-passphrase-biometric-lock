@@ -1,7 +1,8 @@
 """
-OFFLINE VERIFICATION - 100% Offline Authentication Mode
-Works without internet connectivity using cached models and embeddings
-Bank-level security maintained with local-only operations
+Offline verification helper (experimental, not used by the product path).
+
+The production pipeline in ``voice_auth.verification_pipeline`` already runs
+fully offline; this module is kept for reference.
 """
 
 import numpy as np

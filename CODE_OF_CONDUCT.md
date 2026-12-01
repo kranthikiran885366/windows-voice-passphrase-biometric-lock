@@ -161,13 +161,13 @@ https://www.contributor-covenant.org/translations.
 
 **Last Updated**: January 2025
 **Version**: 1.0
-**Applies to**: Sivaji Security System Project
+**Applies to**: VoxLock Project
 ## License
 
-This Code of Conduct is part of the Sivaji Security System project.
+This Code of Conduct is part of the VoxLock project.
 
 ```
-MIT License - Copyright (c) 2025 Sivaji Security System
+MIT License - Copyright (c) 2025 VoxLock
 ```
 
 See the [LICENSE](LICENSE) file for full license details.

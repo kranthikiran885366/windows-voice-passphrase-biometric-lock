@@ -34,7 +34,7 @@ class NotificationSystem:
             "email_enabled": False,
             "email_smtp_server": "smtp.gmail.com",
             "email_smtp_port": 587,
-            "email_from": "sivaji-security@example.com",
+            "email_from": "voxlock-security@example.com",
             "email_app_password": "",
             
             "sms_enabled": False,
@@ -114,11 +114,11 @@ class NotificationSystem:
             msg = MIMEMultipart()
             msg["From"] = sender
             msg["To"] = ", ".join(recipients)
-            msg["Subject"] = f"SIVAJI ALERT: {alert_type}"
+            msg["Subject"] = f"VOXLOCK ALERT: {alert_type}"
             
             # Build email body
             body = f"""
-SIVAJI SECURITY ALERT
+VOXLOCK SECURITY ALERT
 {'=' * 50}
 
 Alert Type: {alert_type}
@@ -129,7 +129,7 @@ Details:
 {json.dumps(details, indent=2) if details else "No additional details"}
 
 {'=' * 50}
-This is an automated alert from your Sivaji Security System.
+This is an automated alert from your VoxLock.
 Do not reply to this email.
             """
             
@@ -163,7 +163,7 @@ Do not reply to this email.
             
             client = Client(account_sid, auth_token)
             
-            sms_body = f"SIVAJI: {alert_type} - {message}"
+            sms_body = f"VOXLOCK: {alert_type} - {message}"
             
             for recipient in recipients:
                 client.messages.create(

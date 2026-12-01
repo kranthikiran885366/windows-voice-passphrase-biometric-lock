@@ -15,6 +15,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+build_pyinstaller.log
 
 # env files
 .env*
@@ -75,12 +76,20 @@ pyvenv.cfg
 .coverage
 htmlcov/
 
-# Sivaji-specific
+# Product state and secrets
 enrollment_data/
 security/credentials/*.enc
+security/credentials/.master_key
+security/credentials/.pin_hashes
+security/pin_state.json
 security/logs/audit.log
+security/logs/security_events.log
 security/lockout.json
+logs/
+data/
 ai_models/models/*.h5
+# The pretrained model is downloaded with `python main.py download-models`.
+ai_models/pretrained/
 *.wav
 *.mp3
 voice_bot/audio_outputs/

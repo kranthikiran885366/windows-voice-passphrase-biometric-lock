@@ -1,11 +1,11 @@
 """
-Sivaji Audio Responses - Cinematic messages library
+VoxLock Audio Responses - Cinematic messages library
 Enhanced with contextual responses and security notifications
 """
 
 RESPONSES = {
     'welcome': {
-        'text': "Welcome to the Sivaji Security System. Voice biometric authentication activated.",
+        'text': "Welcome to the VoxLock. Voice biometric authentication activated.",
         'lang': 'en',
         'priority': 'high'
     },
@@ -65,12 +65,12 @@ RESPONSES = {
         'priority': 'medium'
     },
     'goodbye': {
-        'text': "Session terminated. Sivaji Security System standing by.",
+        'text': "Session terminated. VoxLock standing by.",
         'lang': 'en',
         'priority': 'medium'
     },
     'system_ready': {
-        'text': "Sivaji Security System online. Ready for voice authentication.",
+        'text': "VoxLock online. Ready for voice authentication.",
         'lang': 'en',
         'priority': 'high'
     },

@@ -1,6 +1,8 @@
 """
-OFFLINE MODE MANAGER - Enable full functionality without internet
-Bank-level security system works 100% offline with local-first architecture
+Offline mode helper (experimental, not used by the product path).
+
+The product is local-first by design and does not require a network after the
+speaker model has been downloaded.
 """
 
 import json

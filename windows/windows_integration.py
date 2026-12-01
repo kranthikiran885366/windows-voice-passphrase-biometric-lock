@@ -1,185 +1,197 @@
 """
-BANK-LEVEL WINDOWS INTEGRATION - Advanced system integration
-Secure Sivaji pre-login authentication with Windows security hardening
-Credential Provider, Registry, and Startup hook support
-Implements Windows 11 security best practices and hardened startup sequence
+Windows integration: autostart, workstation lock, single-instance guard, and
+diagnostics.
+
+The product runs after the Windows user logs in and gates access to that
+session. It is not a Credential Provider and does not replace LogonUI; see
+``docs/SECURITY.md`` for the security boundary.
 """
 
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import logging
+import os
 import subprocess
 import sys
-import os
-import logging
-import hashlib
 from pathlib import Path
 from typing import Tuple
 
 logger = logging.getLogger(__name__)
 
+IS_WINDOWS = sys.platform == "win32"
+APP_NAME = "VoxLock"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+PROJECT_ROOT = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent.parent
+)
+
+
+def is_admin() -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def lock_workstation() -> Tuple[bool, str]:
+    """Lock the Windows session using the documented Win32 API."""
+    if not IS_WINDOWS:
+        return False, "Workstation lock is only available on Windows"
+    try:
+        if ctypes.windll.user32.LockWorkStation():
+            logger.warning("Workstation locked")
+            return True, "Workstation locked"
+        return False, "LockWorkStation returned false"
+    except Exception as exc:
+        logger.error("Failed to lock workstation: %s", exc)
+        return False, f"Failed to lock workstation: {exc}"
+
+
+def _launch_command(mode: str = "guard", user: str | None = None) -> str:
+    """Command line used by the Run key, correct for script and frozen builds."""
+    suffix = f" --mode {mode}"
+    if user:
+        suffix += f' --user "{user}"'
+
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"{suffix}'
+
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    executable = str(pythonw) if pythonw.exists() else sys.executable
+    main_py = PROJECT_ROOT / "main.py"
+    return f'"{executable}" "{main_py}"{suffix}'
+
 
 class WindowsIntegration:
-    """Integrate with Windows login system with bank-level security"""
-    
-    STARTUP_KEY = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
-    LOGON_KEY = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
-    SECURITY_KEY = r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Lsa"
-    
-    def __init__(self):
-        self.app_path = Path(__file__).parent.parent / "main.py"
-        self.startup_script = Path(__file__).parent / "startup_script.py"
-        self.app_hash = self._compute_app_hash()
-    
-    def _compute_app_hash(self) -> str:
-        """Compute SHA256 hash of main app for integrity verification"""
+    """Registry autostart, lock, and single-instance helpers."""
+
+    def __init__(self, app_name: str = APP_NAME) -> None:
+        self.app_name = app_name
+        self._mutex_handle = None
+
+    # ------------------------------------------------------------------
+    # Autostart
+    # ------------------------------------------------------------------
+    def install_autostart(self, mode: str = "guard", user: str | None = None) -> Tuple[bool, str]:
+        if not IS_WINDOWS:
+            return False, "Autostart is only supported on Windows"
         try:
-            with open(self.app_path, 'rb') as f:
-                return hashlib.sha256(f.read()).hexdigest()
-        except Exception as e:
-            logger.error(f"[v0] Failed to compute app hash: {e}")
-            return ""
-    
-    def _verify_admin_privileges(self) -> bool:
-        """Verify that process has admin privileges (Windows)"""
+            import winreg
+
+            command = _launch_command(mode, user)
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
+            ) as key:
+                winreg.SetValueEx(key, self.app_name, 0, winreg.REG_SZ, command)
+            logger.info("Autostart installed: %s", command)
+            return True, f"Autostart installed for the current user:\n  {command}"
+        except Exception as exc:
+            logger.error("Failed to install autostart: %s", exc)
+            return False, f"Failed to install autostart: {exc}"
+
+    def remove_autostart(self) -> Tuple[bool, str]:
+        if not IS_WINDOWS:
+            return False, "Autostart is only supported on Windows"
         try:
-            import ctypes
-            return ctypes.windll.shell.IsUserAnAdmin() != 0
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
+            ) as key:
+                winreg.DeleteValue(key, self.app_name)
+            return True, "Autostart removed for the current user"
+        except FileNotFoundError:
+            return True, "Autostart was not installed"
+        except Exception as exc:
+            return False, f"Failed to remove autostart: {exc}"
+
+    def is_autostart_installed(self) -> bool:
+        if not IS_WINDOWS:
+            return False
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as key:
+                winreg.QueryValueEx(key, self.app_name)
+            return True
         except Exception:
             return False
-    
-    def install_startup_hook(self) -> Tuple[bool, str]:
-        """
-        Install Sivaji to run at Windows startup with security hardening.
-        Requires admin privileges. Returns (success, message).
-        """
+
+    def autostart_command(self) -> str | None:
+        if not IS_WINDOWS:
+            return None
         try:
-            # Check admin privileges
-            if not self._verify_admin_privileges():
-                msg = "Admin privileges required for startup hook installation"
-                logger.error(f"[v0] {msg}")
-                return False, msg
-            
             import winreg
-            
-            # Open registry with restricted access
-            key = winreg.OpenKey(
-                winreg.HKEY_LOCAL_MACHINE,
-                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
-                0,
-                winreg.KEY_WRITE
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as key:
+                value, _ = winreg.QueryValueEx(key, self.app_name)
+            return str(value)
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------------
+    # Single instance
+    # ------------------------------------------------------------------
+    def acquire_single_instance(self) -> bool:
+        """Prevent two lock windows from fighting over hooks and audio."""
+        if not IS_WINDOWS:
+            return True
+        try:
+            name = f"Global\\{self.app_name}-single-instance"
+            self._mutex_handle = ctypes.windll.kernel32.CreateMutexW(None, False, name)
+            already_exists = ctypes.windll.kernel32.GetLastError() == 183
+            return not already_exists
+        except Exception:
+            return True
+
+    def release_single_instance(self) -> None:
+        if self._mutex_handle:
+            try:
+                ctypes.windll.kernel32.CloseHandle(self._mutex_handle)
+            except Exception:
+                pass
+            self._mutex_handle = None
+
+    # ------------------------------------------------------------------
+    # Diagnostics
+    # ------------------------------------------------------------------
+    @staticmethod
+    def file_sha256(path: str | Path) -> str:
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    @staticmethod
+    def get_system_info() -> dict:
+        import platform
+
+        return {
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "python": sys.version.split()[0],
+            "frozen": bool(getattr(sys, "frozen", False)),
+            "admin": is_admin(),
+            "root": str(PROJECT_ROOT),
+        }
+
+    @staticmethod
+    def open_windows_security_settings() -> Tuple[bool, str]:
+        """Open the Windows sign-in options page (diagnostics helper)."""
+        if not IS_WINDOWS:
+            return False, "Windows only"
+        try:
+            subprocess.Popen(
+                ["cmd", "/c", "start", "ms-settings:signinoptions"],
+                shell=False,
             )
-            
-            # Create secure startup command with parameters
-            exe_path = f'"{sys.executable}" "{self.startup_script}" --verify-hash {self.app_hash}'
-            
-            # Set value with proper error handling
-            winreg.SetValueEx(key, "SivajiSecuritySystem", 0, winreg.REG_SZ, exe_path)
-            winreg.CloseKey(key)
-            
-            msg = "Startup hook installed successfully with integrity verification"
-            logger.info(f"[v0] ✓ {msg}")
-            return True, msg
-        except PermissionError:
-            msg = "Admin privileges required - run Command Prompt as Administrator"
-            logger.error(f"[v0] {msg}")
-            return False, msg
-        except Exception as e:
-            msg = f"Error installing startup hook: {type(e).__name__}"
-            logger.error(f"[v0] {msg}: {e}")
-            return False, msg
-    
-    def remove_startup_hook(self) -> Tuple[bool, str]:
-        """Remove Sivaji from startup safely. Requires admin privileges."""
-        try:
-            # Check admin privileges
-            if not self._verify_admin_privileges():
-                msg = "Admin privileges required for startup hook removal"
-                logger.warning(f"[v0] {msg}")
-                return False, msg
-            
-            import winreg
-            
-            key = winreg.OpenKey(
-                winreg.HKEY_LOCAL_MACHINE,
-                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
-                0,
-                winreg.KEY_WRITE
-            )
-            winreg.DeleteValue(key, "SivajiSecuritySystem")
-            winreg.CloseKey(key)
-            msg = "Startup hook removed successfully"
-            logger.info(f"[v0] ✓ {msg}")
-            return True, msg
-        except FileNotFoundError:
-            msg = "Startup hook not currently installed"
-            logger.info(f"[v0] {msg}")
-            return True, msg
-        except Exception as e:
-            msg = f"Error removing startup hook: {type(e).__name__}"
-            logger.error(f"[v0] {msg}: {e}")
-            return False, msg
-    
-    def lock_desktop_on_failure(self) -> Tuple[bool, str]:
-        """Lock Windows desktop on failed authentication (bank-level security)"""
-        try:
-            # Use secure subprocess with no shell
-            subprocess.run(
-                ["rundll32.exe", "user32.dll,LockWorkStation"],
-                check=True,
-                timeout=5,
-                capture_output=True
-            )
-            msg = "Desktop locked due to authentication failure"
-            logger.warning(f"[v0] {msg}")
-            return True, msg
-        except subprocess.TimeoutExpired:
-            msg = "Desktop lock timeout - potential security issue"
-            logger.error(f"[v0] {msg}")
-            return False, msg
-        except Exception as e:
-            msg = f"Error locking desktop: {type(e).__name__}"
-            logger.error(f"[v0] {msg}: {e}")
-            return False, msg
-    
-    def enable_secure_boot(self) -> Tuple[bool, str]:
-        """Enable Windows secure boot sequence with hardened power settings"""
-        logger.info("[v0] Enabling secure boot sequence with bank-level hardening...")
-        try:
-            # Disable monitor timeout for security lockdown
-            subprocess.run(
-                ["powercfg", "/change", "monitor-timeout-ac", "0"],
-                capture_output=True,
-                timeout=10,
-                check=False  # Don't fail if this is not available
-            )
-            logger.info("[v0] Screen timeout disabled")
-            return True, "Secure boot enabled"
-        except Exception as e:
-            msg = f"Error configuring power settings: {type(e).__name__}"
-            logger.warning(f"[v0] {msg}: {e}")
-            return False, msg
-    
-    def get_windows_version(self) -> str:
-        """Get Windows version information for security compliance checks"""
-        try:
-            import platform
-            version = platform.platform()
-            logger.info(f"[v0] Windows version detected: {version}")
-            return version
-        except Exception as e:
-            logger.error(f"[v0] Failed to get Windows version: {e}")
-            return "Unknown"
-    
-    def verify_app_integrity(self) -> Tuple[bool, str]:
-        """Verify application file integrity on startup"""
-        try:
-            current_hash = self._compute_app_hash()
-            if current_hash == self.app_hash:
-                logger.info("[v0] Application integrity verified")
-                return True, "Integrity OK"
-            else:
-                msg = "Application integrity check FAILED - possible tampering detected"
-                logger.critical(f"[v0] {msg}")
-                return False, msg
-        except Exception as e:
-            msg = f"Failed to verify integrity: {type(e).__name__}"
-            logger.error(f"[v0] {msg}: {e}")
-            return False, msg
+            return True, "Opened Windows sign-in options"
+        except Exception as exc:
+            return False, str(exc)

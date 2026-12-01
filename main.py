@@ -1,619 +1,1129 @@
 """
-SIVAJI SECURITY SYSTEM - Bank-Level Voice Biometric Authentication
-Main Entry Point with Enterprise Security Hardening
+VoxLock command line entry point.
+
+This is a post-logon session lock for Windows. It gates access to the current
+desktop session with a locally verified voice profile and an optional PIN
+fallback. It is not a Windows Credential Provider and does not replace the
+Windows sign-in screen; Ctrl+Alt+Del always remains available.
+
+Run ``python main.py --help`` (or ``python main.py <command> --help``) for the
+full command list.
 """
 
-import sys
-import json
+from __future__ import annotations
+
 import argparse
+import getpass
+import json
 import logging
 import os
-import signal
-import threading
+import shutil
+import sys
+import traceback
+from dataclasses import asdict
 from pathlib import Path
-from datetime import datetime
-import re
+from typing import List, Optional, Sequence
 
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent
-sys.path.insert(0, str(PROJECT_ROOT))
+if getattr(sys, "frozen", False):
+    # PyInstaller onedir build: assets and writable state live next to the exe.
+    PROJECT_ROOT = Path(sys.executable).resolve().parent
+else:
+    PROJECT_ROOT = Path(__file__).resolve().parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-from ui.lockscreen import SivajiLockscreen
-from voice_auth.enrollment_pipeline import EnrollmentPipeline
-from voice_auth.multi_biometric_verification import MultibiometricVerifier
-from security.encryption import EncryptionManager
-from security.developer_failsafe import DeveloperFailsafeManager
-from security.audit_logger import AuditLogger
-from security.pin_auth import PINAuthenticationSystem
-from voice_auth.fallback_authentication import FallbackAuthenticationHandler
-from ai_models.model_inference import ModelInference
-from config.system_config import SystemConfig
-from config.offline_mode import OfflineModeManager
+DEFAULT_CONFIG = "config/system_config.json"
+APP_NAME = "VoxLock"
+PUBLISHER = "VoxLock Labs"
+VERSION = "1.0.0"
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_DENIED = 2
+EXIT_LOCKED_OUT = 3
 
-# Configure enhanced logging with security focus
-logging.basicConfig(
-    level=logging.INFO,
-    format='[%(asctime)s] %(levelname)s: %(message)s',
-    handlers=[
-        logging.FileHandler('logs/security_main.log', encoding='utf-8'),
-        logging.StreamHandler(sys.stdout)
-    ]
-)
-logger = logging.getLogger(__name__)
-logger.info("="*80)
-logger.info("SIVAJI SECURITY SYSTEM - BANK-LEVEL AUTHENTICATION")
-logger.info(f"Startup Time: {datetime.utcnow().isoformat()}")
-logger.info("="*80)
+logger = logging.getLogger("voxlock")
 
 
-def initialize_system_dirs():
-    """Ensure all required directories exist with proper permissions"""
-    directories = ['logs', 'data', 'enrollments', 'security/credentials']
-    
-    for dir_path in directories:
-        p = Path(dir_path)
-        p.mkdir(parents=True, exist_ok=True)
-        
-        # Verify directory is writable
-        if not os.access(dir_path, os.W_OK):
-            logger.error(f"[v0] CRITICAL: Directory not writable: {dir_path}")
-            return False
-        
-        # Set restrictive permissions on sensitive directories
-        if 'security' in dir_path or 'credentials' in dir_path:
-            os.chmod(dir_path, 0o700)
-            logger.info(f"[v0] Secured directory: {dir_path}")
-    
-    logger.info("[v0] System directories initialized successfully")
-    return True
+# ---------------------------------------------------------------------------
+# Bootstrap
+# ---------------------------------------------------------------------------
+def ensure_directories() -> None:
+    """Create runtime directories before logging is configured."""
+    for relative in (
+        "logs",
+        "data",
+        "security/credentials",
+        "security/logs",
+    ):
+        (PROJECT_ROOT / relative).mkdir(parents=True, exist_ok=True)
 
 
-def validate_username(username):
-    """Validate username format (bank-level security)"""
-    if not username or len(username) < 3:
-        return False, "Username must be at least 3 characters"
-    if len(username) > 64:
-        return False, "Username must be at most 64 characters"
-    if not re.match(r'^[a-zA-Z0-9_.-]+$', username):
-        return False, "Username can only contain alphanumeric characters, underscores, dots, and hyphens"
-    return True, None
+def configure_logging(debug: bool = False, quiet: bool = False) -> None:
+    level = logging.DEBUG if debug else logging.INFO
+    handlers: List[logging.Handler] = []
+    try:
+        handlers.append(
+            logging.FileHandler(
+                PROJECT_ROOT / "logs" / "app.log", encoding="utf-8", delay=True
+            )
+        )
+    except OSError:
+        pass
+    if not quiet:
+        # pythonw.exe has no stdout/stderr; only add handlers that exist.
+        if sys.stderr is not None:
+            handlers.append(logging.StreamHandler(sys.stderr))
+    if not handlers:
+        handlers.append(logging.NullHandler())
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+        handlers=handlers,
+    )
 
 
-def validate_failure_type(failure_type):
-    """Validate failure type to prevent injection attacks"""
-    valid_types = ['MICROPHONE_FAILURE', 'MODEL_CRASH', 'SYSTEM_ERROR', 'UNKNOWN_FAILURE']
-    if failure_type not in valid_types:
-        return False, f"Invalid failure type. Valid options: {', '.join(valid_types)}"
-    return True, None
+def println(message: str = "") -> None:
+    """Print when a console is attached, otherwise write to the app log.
 
-
-def signal_handler(signum, frame):
-    """Handle termination signals gracefully"""
-    logger.warning("[v0] System termination signal received")
-    print("\n[v0] Shutting down gracefully...")
-    sys.exit(0)
-
-
-class FailsafeDetector:
-    """Detect system failures that warrant fail-safe activation (bank-level monitoring)"""
-    
-    MODEL_LOAD_TIMEOUT = 30  # seconds
-    
-    def __init__(self):
-        self.failures = []
-    
-    def check_microphone(self) -> bool:
-        """Check microphone availability with error details"""
+    The packaged build is a windowed executable with no console, so logging is
+    the only way a user can see command output (for example ``doctor`` results).
+    """
+    if sys.stdout is not None:
         try:
-            import pyaudio
-            p = pyaudio.PyAudio()
-            device_count = p.get_device_count()
-            if device_count == 0:
-                raise RuntimeError("No audio input devices found")
-            info = p.get_default_input_device_info()
-            p.terminate()
-            logger.info("[v0] Microphone check: OK")
-            return True
-        except Exception as e:
-            logger.error(f"[v0] Microphone check failed: {type(e).__name__}")
-            self.failures.append(('MICROPHONE_FAILURE', type(e).__name__))
-            return False
-    
-    def check_voice_model(self) -> bool:
-        """Check voice model availability with timeout protection"""
-        result = [False]
-        error_msg = ['Model load timeout']
-        
-        def load_model():
-            try:
-                inference = ModelInference()
-                if inference.model is not None:
-                    result[0] = True
-                    error_msg[0] = None
-                    logger.info("[v0] Voice model check: OK")
-            except Exception as e:
-                error_msg[0] = type(e).__name__
-                logger.error(f"[v0] Voice model check failed: {type(e).__name__}")
-        
-        # Load model in thread with timeout
-        thread = threading.Thread(target=load_model, daemon=True)
-        thread.start()
-        thread.join(timeout=self.MODEL_LOAD_TIMEOUT)
-        
-        if thread.is_alive():
-            logger.error(f"[v0] Voice model loading timeout ({self.MODEL_LOAD_TIMEOUT}s)")
-            self.failures.append(('MODEL_CRASH', 'Timeout'))
-            return False
-        
-        if not result[0]:
-            self.failures.append(('MODEL_CRASH', error_msg[0]))
-            return False
-        
-        return True
-    
-    def check_system(self) -> bool:
-        """Check overall system health"""
-        all_ok = self.check_microphone() and self.check_voice_model()
-        return all_ok
-    
-    def has_critical_failure(self) -> tuple:
-        """Check if critical failure detected"""
-        if not self.check_system():
-            if self.failures:
-                return True, self.failures[0]
-        return False, None
-
-
-def main():
-    """Main entry point for Sivaji Security System with bank-level security"""
-    
-    # Register signal handlers for graceful shutdown
-    signal.signal(signal.SIGTERM, signal_handler)
-    signal.signal(signal.SIGINT, signal_handler)
-    
-    # Initialize system directories FIRST
-    if not initialize_system_dirs():
-        logger.critical("[v0] CRITICAL: Failed to initialize system directories")
-        print("ERROR: System initialization failed")
-        sys.exit(1)
-    
-    parser = argparse.ArgumentParser(
-        description="Sivaji Security System - Bank-Level Voice Biometric Authentication"
-    )
-    parser.add_argument(
-        "--mode",
-        choices=["auth", "enroll", "config", "test", "setup-developer-secret", 
-                 "request-otk", "check-failsafe-status", "disable-failsafe",
-                 "setup-pin", "verify-pin"],
-        default="auth",
-        help="Run mode"
-    )
-    parser.add_argument(
-        "--username",
-        default="authorized_user",
-        help="Username for enrollment mode"
-    )
-    parser.add_argument(
-        "--debug",
-        action="store_true",
-        help="Enable debug logging"
-    )
-    parser.add_argument(
-        "--config",
-        default="config/system_config.json",
-        help="Path to configuration file"
-    )
-    parser.add_argument(
-        "--enable-face",
-        action="store_true",
-        help="Enable facial recognition biometric"
-    )
-    parser.add_argument(
-        "--enable-iris",
-        action="store_true",
-        help="Enable iris recognition biometric"
-    )
-    parser.add_argument(
-        "--failure-type",
-        help="System failure type for OTK request"
-    )
-    parser.add_argument(
-        "--pin",
-        help="PIN code for setup or verification"
-    )
-    
-    args = parser.parse_args()
-    
-    if args.debug:
-        logging.getLogger().setLevel(logging.DEBUG)
-        logger.info("[v0] Debug mode enabled")
-    
-    # Validate inputs for security
-    if args.mode == "enroll":
-        is_valid, error_msg = validate_username(args.username)
-        if not is_valid:
-            logger.error(f"[v0] Invalid username: {error_msg}")
-            print(f"ERROR: {error_msg}")
-            sys.exit(1)
-    
-    # Validate config file path to prevent directory traversal
-    config_path = Path(args.config)
-    if ".." in str(config_path) or config_path.is_absolute():
-        logger.error("[v0] SECURITY: Attempted path traversal in config path")
-        print("ERROR: Invalid config path")
-        sys.exit(1)
-    
-    # Load system configuration
-    try:
-        config = SystemConfig.load_from_file(args.config)
-        logger.info("[v0] System configuration loaded")
-    except Exception as e:
-        logger.error(f"[v0] Failed to load configuration: {type(e).__name__}")
-        print(f"ERROR: Failed to load configuration")
-        sys.exit(1)
-    
-    # Initialize offline mode FIRST
-    try:
-        offline_manager = OfflineModeManager()
-        logger.info(f"[v0] Offline Mode Manager initialized - Mode: {offline_manager.get_mode()}")
-    except Exception as e:
-        logger.error(f"[v0] Failed to initialize offline mode: {type(e).__name__}")
-        offline_manager = None
-    
-    # Initialize encryption and audit logging
-    try:
-        audit_logger = AuditLogger()
-        logger.info("[v0] Audit logger initialized")
-        
-        encryption_manager = EncryptionManager(audit_logger=audit_logger)
-        logger.info("[v0] Encryption manager initialized with bank-level security")
-        
-        # Initialize PIN authentication system
-        pin_auth = PINAuthenticationSystem(audit_logger=audit_logger)
-        logger.info("[v0] PIN Authentication System initialized")
-        
-        # Initialize developer fail-safe
-        failsafe = DeveloperFailsafeManager(
-            encryption_key=encryption_manager.get_encryption_key(),
-            audit_logger=audit_logger
-        )
-        logger.info("[v0] Fail-safe manager initialized")
-    except Exception as e:
-        logger.critical(f"[v0] CRITICAL: Security initialization failed: {type(e).__name__}")
-        print("ERROR: Security system initialization failed")
-        sys.exit(1)
-    
-    print("\n" + "="*70)
-    print("SIVAJI SECURITY SYSTEM - AI Voice Biometric Authentication")
-    print("="*70)
-    print(f"Mode: {args.mode.upper()}")
-    print(f"Operation Mode: {offline_manager.get_mode() if offline_manager else 'UNKNOWN'}")
-    print(f"Active Biometrics: {', '.join(config.get_active_biometrics())}")
-    print("="*70 + "\n")
-    
-    if args.mode == "setup-developer-secret":
-        print("DEVELOPER FAIL-SAFE SETUP")
-        print("-" * 70)
-        secret = input("Enter new developer secret (hidden): ")
-        confirm = input("Confirm secret (hidden): ")
-        
-        if secret == confirm and len(secret) >= 12:
-            encrypted_secret = failsafe.set_developer_secret(secret)
-            print(f"\nDeveloper secret configured successfully!")
-            print("Store this encrypted hash securely:")
-            print(encrypted_secret)
-            print("\nFail-safe is now active. Request OTKs when needed:")
-            print("  python main.py --mode request-otk --failure-type MICROPHONE_FAILURE")
-        else:
-            print("ERROR: Secrets don't match or too short (min 12 chars)")
-    
-    elif args.mode == "request-otk":
-        print("DEVELOPER ONE-TIME KEY REQUEST (BANK-LEVEL SECURED)")
-        print("-" * 70)
-        
-        failure_type = args.failure_type or input("System failure type: ")
-        
-        # Validate failure type
-        is_valid, error_msg = validate_failure_type(failure_type)
-        if not is_valid:
-            logger.error(f"[v0] SECURITY: Invalid failure type attempted: {failure_type}")
-            print(f"ERROR: {error_msg}")
-            sys.exit(1)
-        
-        # Verify failsafe integrity
-        is_ok, msg = failsafe.verify_failsafe_integrity()
-        if not is_ok:
-            logger.error(f"[v0] SECURITY ALERT: Failsafe integrity check failed: {msg}")
-            print(f"ERROR: {msg}")
-            sys.exit(1)
-        
-        # Detect system failure
-        if failsafe.detect_system_failure(failure_type):
-            otk = failsafe.generate_one_time_key(validity_minutes=15)
-            logger.info(f"[v0] One-time key generated for failure type: {failure_type}")
-            print(f"\n✓ One-time key generated successfully!")
-            print(f"  Key: {otk}")
-            print(f"  Valid for: 15 minutes")
-            print(f"  Single-use only")
-            print(f"\nTo activate fail-safe:")
-            print(f"  1. Run the system and wait for failure prompt")
-            print(f"  2. Enter developer secret")
-            print(f"  3. Press Ctrl+Alt+F12+D (physical confirmation)")
-            print(f"  4. Enter the OTK above")
-        else:
-            logger.warning(f"[v0] System failure not detected for type: {failure_type}")
-            print("ERROR: System failure not detected or invalid type")
-    
-    elif args.mode == "check-failsafe-status":
-        print("DEVELOPER FAIL-SAFE STATUS")
-        print("-" * 70)
-        
-        # Verify failsafe integrity
-        is_ok, msg = failsafe.verify_failsafe_integrity()
-        print(f"Integrity: {'OK' if is_ok else 'TAMPERED'}")
-        if not is_ok:
-            print(f"  ⚠ {msg}")
-        
-        status = failsafe.get_failsafe_status()
-        print(f"\nStatus:")
-        print(f"  Active: {status['is_active']}")
-        print(f"  Valid: {status['is_valid']}")
-        print(f"  Time Remaining: {status['time_remaining']:.0f}s")
-        print(f"  Uses Remaining: {status['uses_remaining']}")
-        print(f"  Tamper Detected: {status['tamper_detected']}")
-        print(f"  Integrity OK: {status['integrity_ok']}")
-    
-    elif args.mode == "setup-pin":
-        print("PIN AUTHENTICATION SETUP")
-        print("-" * 70)
-        
-        if not args.pin:
-            args.pin = input("Enter a PIN code (6-12 digits): ").strip()
-        
-        # Validate PIN
-        if not args.pin or not args.pin.isdigit() or len(args.pin) < 6 or len(args.pin) > 12:
-            logger.error("[v0] Invalid PIN format")
-            print("ERROR: PIN must be 6-12 digits")
-            sys.exit(1)
-        
-        # Setup PIN for user
-        if pin_auth.set_user_pin(args.username, args.pin):
-            print(f"✓ PIN setup successful for user: {args.username}")
-            print(f"  PIN: {'*' * len(args.pin)}")
-            print(f"\nYour PIN can now be used as fallback authentication")
-            print(f"if voice authentication fails.")
-            if audit_logger:
-                audit_logger.log_security_event("PIN_SETUP_COMPLETE", f"User: {args.username}")
-        else:
-            logger.error("[v0] Failed to setup PIN")
-            print("ERROR: PIN setup failed")
-            sys.exit(1)
-    
-    elif args.mode == "verify-pin":
-        print("PIN VERIFICATION TEST")
-        print("-" * 70)
-        
-        pin_status = pin_auth.get_pin_status(args.username)
-        
-        if not pin_status['pin_set']:
-            print(f"ERROR: No PIN configured for user: {args.username}")
-            print(f"Setup a PIN first: python main.py --mode setup-pin --username {args.username}")
-            sys.exit(1)
-        
-        if pin_status['locked_out']:
-            print(f"Account locked. Please try again in {pin_status['retry_after_minutes']} minutes")
-            sys.exit(1)
-        
-        if not args.pin:
-            args.pin = input("Enter PIN code: ").strip()
-        
-        result = pin_auth.verify_pin(args.username, args.pin)
-        
-        if result['authenticated']:
-            print(f"✓ PIN verification successful!")
-            print(f"  User: {args.username}")
-            print(f"  Timestamp: {datetime.utcnow().isoformat()}")
-        else:
-            print(f"✗ PIN verification failed")
-            print(f"  Reason: {result['reason']}")
-            if result.get('attempts_remaining', 0) > 0:
-                print(f"  Attempts remaining: {result['attempts_remaining']}")
-            sys.exit(1)
-    
-    elif args.mode == "disable-failsafe":
-        print("DISABLE DEVELOPER FAIL-SAFE")
-        print("-" * 70)
-        
-        if failsafe.is_failsafe_active:
-            secret = input("Enter developer secret to confirm: ")
-            if failsafe.verify_developer_secret(secret):
-                failsafe.deactivate_failsafe("Manual disable via CLI")
-                print("✓ Fail-safe deactivated")
-            else:
-                print("✗ Invalid developer secret")
-        else:
-            print("Fail-safe not currently active")
-    
-    elif args.mode == "enroll":
-        print("VOICE BIOMETRIC ENROLLMENT")
-        print("-" * 70)
-        enrollment = EnrollmentPipeline(
-            username=args.username,
-            debug=args.debug,
-            enable_face=args.enable_face,
-            enable_iris=args.enable_iris
-        )
-        enrollment.run_enrollment()
-    
-    elif args.mode == "config":
-        print("SYSTEM CONFIGURATION")
-        print("-" * 70)
-        print("\nCurrent Configuration:")
-        from dataclasses import asdict
-        config_dict = {
-            "security": asdict(config.security),
-            "biometric": asdict(config.biometric),
-            "ui": asdict(config.ui),
-            "notification": asdict(config.notification)
-        }
-        print(json.dumps(config_dict, indent=2))
-        
-        response = input("\nDo you want to modify settings? (y/n): ")
-        if response.lower() == 'y':
-            config.security.max_failed_attempts = int(
-                input("Max failed attempts (default 5): ") or 5
-            )
-            config.security.lockout_duration_minutes = int(
-                input("Lockout duration in minutes (default 30): ") or 30
-            )
-            config.biometric.enable_face = input("Enable face recognition? (y/n): ").lower() == 'y'
-            config.biometric.enable_iris = input("Enable iris recognition? (y/n): ").lower() == 'y'
-            config.notification.enable_email = input("Enable email alerts? (y/n): ").lower() == 'y'
-            
-            config.save_to_file(args.config)
-            print("\n✓ Configuration saved!")
-    
-    elif args.mode == "test":
-        print("SYSTEM TEST & DIAGNOSTICS")
-        print("-" * 70)
-        run_system_tests(config, args.debug, failsafe)
-    
-    else:  # Default auth mode
-        print("VOICE BIOMETRIC AUTHENTICATION")
-        print("-" * 70)
-        
-        detector = FailsafeDetector()
-        has_failure, failure_info = detector.has_critical_failure()
-        
-        if has_failure:
-            failure_type, failure_detail = failure_info
-            print(f"\n⚠ SYSTEM FAILURE DETECTED")
-            print(f"Type: {failure_type}")
-            print(f"Details: {failure_detail}")
-            print(f"\nDeveloper fail-safe available.")
-            print(f"To activate emergency access:")
-            print(f"  1. Request one-time key:")
-            print(f"     python main.py --mode request-otk --failure-type {failure_type}")
-            print(f"  2. Enter developer secret when prompted")
-            print(f"  3. Press Ctrl+Alt+F12+D (physical confirmation)")
-            print(f"  4. Enter the provided one-time key")
-            
-            # Check failsafe integrity
-            is_ok, msg = failsafe.verify_failsafe_integrity()
-            if not is_ok:
-                print(f"\n✗ CRITICAL: Fail-safe system integrity compromised!")
-                print(f"  {msg}")
-                return
-            
-            print(f"\nFail-safe system integrity: OK")
+            print(message, flush=True)
             return
-        
-        # Normal authentication flow
-        from PyQt5.QtWidgets import QApplication
-        app = QApplication(sys.argv)
-        lockscreen = SivajiLockscreen(
-            enable_face=args.enable_face or config.biometric.enable_face,
-            enable_iris=args.enable_iris or config.biometric.enable_iris,
-            failsafe_manager=failsafe  # Pass failsafe to lockscreen
-        )
-        lockscreen.show()
-        sys.exit(app.exec_())
+        except Exception:
+            pass
+    logging.getLogger("voxlock").info(message)
 
 
-def run_system_tests(config: SystemConfig, debug: bool = False, failsafe = None):
-    """Run system diagnostics and tests"""
-    from dataclasses import asdict
-    
-    tests = {
-        "Audio I/O": test_audio_io,
-        "Voice Model": test_voice_model,
-        "Encryption": test_encryption,
-        "Storage": test_storage,
-        "Failsafe Integrity": lambda: test_failsafe_integrity(failsafe),
-    }
-    
-    if config.biometric.enable_face:
-        tests["Face Model"] = test_face_model
-    
-    if config.biometric.enable_iris:
-        tests["Iris Model"] = test_iris_model
-    
-    results = {}
-    for test_name, test_func in tests.items():
-        try:
-            test_func()
-            results[test_name] = "PASSED"
-            print(f"✓ {test_name}: PASSED")
-        except Exception as e:
-            results[test_name] = f"FAILED: {str(e)}"
-            print(f"✗ {test_name}: FAILED - {str(e)}")
-    
-    print("\n" + "-"*70)
-    print("Test Summary:")
-    passed = sum(1 for r in results.values() if r == "PASSED")
-    total = len(results)
-    print(f"  Passed: {passed}/{total}")
-    for test, result in results.items():
-        status = "PASS" if result == "PASSED" else "FAIL"
-        print(f"  {test}: {status}")
+def _attach_parent_console() -> None:
+    """Attach the windowed packaged build to the terminal that launched it.
+
+    A GUI-subsystem executable does not get a console from Windows. When the
+    user runs ``VoxLock.exe enroll`` from cmd/PowerShell we attach to
+    that console so prompts and output work. Autostart launches the app without
+    a console; the call then fails harmlessly and output goes to ``logs/app.log``.
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    if sys.stdout is not None and sys.stdin is not None:
+        return
+    try:
+        import ctypes
+
+        if not ctypes.windll.kernel32.AttachConsole(-1):
+            return
+        if sys.stdout is None:
+            sys.stdout = open(  # noqa: SIM115 - lives for the process lifetime
+                "CONOUT$", "w", encoding="utf-8", buffering=1, closefd=False
+            )
+        if sys.stderr is None:
+            sys.stderr = open(  # noqa: SIM115
+                "CONOUT$", "w", encoding="utf-8", buffering=1, closefd=False
+            )
+        if sys.stdin is None:
+            sys.stdin = open(  # noqa: SIM115
+                "CONIN$", "r", encoding="utf-8", closefd=False
+            )
+    except Exception:
+        pass
 
 
-def test_audio_io():
-    """Test audio input/output"""
-    import pyaudio
-    p = pyaudio.PyAudio()
-    info = p.get_default_input_device_info()
-    p.terminate()
-    assert info is not None
+def load_config(path: str):
+    from config.system_config import SystemConfig
+
+    return SystemConfig.load_from_file(path)
 
 
-def test_voice_model():
-    """Test voice model loading"""
-    from ai_models.model_inference import ModelInference
-    inference = ModelInference()
-    assert inference.model is not None
-
-
-def test_face_model():
-    """Test face model loading"""
-    from ai_models.face_recognition_model import FaceRecognitionModel
-    model = FaceRecognitionModel()
-    assert model.model is not None
-
-
-def test_iris_model():
-    """Test iris model loading"""
-    from ai_models.iris_recognition_model import IrisRecognitionModel
-    model = IrisRecognitionModel()
-    assert model.model is not None
-
-
-def test_encryption():
-    """Test encryption system"""
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+def cmd_setup(args) -> int:
+    """First-run setup: directories, encryption key, model, optional enrollment."""
     from security.encryption import EncryptionManager
-    enc = EncryptionManager()
-    test_data = b"test data"
-    encrypted = enc.encrypt_data(test_data)
-    decrypted = enc.decrypt_data(encrypted)
-    assert test_data == decrypted
+
+    ensure_directories()
+    println("VoxLock setup")
+    println("=" * 60)
+    println(f"Project root : {PROJECT_ROOT}")
+    println(f"Python       : {sys.version.split()[0]} ({sys.executable})")
+
+    println("\n[1/4] Runtime directories OK")
+    try:
+        EncryptionManager()
+        println("[2/4] Encryption key OK (DPAPI-protected on Windows)")
+    except Exception as exc:
+        println(f"[2/4] Encryption key FAILED: {exc}")
+        return EXIT_ERROR
+
+    from voice_auth.embedding_engine import SpeakerEmbedder
+
+    embedder = SpeakerEmbedder.instance(allow_download=True)
+    if embedder.is_downloaded:
+        println("[3/4] Speaker model already installed")
+    else:
+        println("[3/4] Downloading pretrained speaker model (~85 MB, one time)...")
+    try:
+        embedder.load()
+        println("      Speaker model ready (SpeechBrain ECAPA-TDNN, 192-D)")
+    except Exception as exc:
+        println(f"[3/4] Speaker model FAILED: {exc}")
+        return EXIT_ERROR
+
+    users = _enrolled_users()
+    println(f"[4/4] Enrolled users: {', '.join(users) if users else 'none'}")
+
+    if args.enroll:
+        return cmd_enroll(args)
+
+    if not users:
+        println(
+            "\nNext step: enroll a voice profile with\n"
+            f"  python main.py enroll --user {args.user}"
+        )
+    else:
+        println("\nSetup complete. Start the lock screen with:")
+        println("  python main.py guard")
+    return EXIT_OK
 
 
-def test_storage():
-    """Test storage and file system"""
-    Path("enrollments").mkdir(exist_ok=True)
-    Path("logs").mkdir(exist_ok=True)
-    assert Path("enrollments").exists()
-    assert Path("logs").exists()
+def cmd_enroll(args) -> int:
+    from security.profile_store import validate_username
+    from voice_auth.enrollment_pipeline import EnrollmentPipeline
+
+    try:
+        username = validate_username(args.user)
+    except Exception as exc:
+        println(f"Invalid user name: {exc}")
+        return EXIT_ERROR
+
+    config = load_config(args.config)
+    pipeline = EnrollmentPipeline(
+        username=username,
+        config=config,
+        device=args.device,
+        allow_download=not args.no_download,
+        debug=args.debug,
+    )
+    result = pipeline.run_enrollment()
+    return EXIT_OK if result.success else EXIT_ERROR
 
 
-def test_failsafe_integrity(failsafe):
-    """Test fail-safe system integrity"""
-    if failsafe is None:
-        raise Exception("Fail-safe manager not initialized")
-    
-    is_ok, msg = failsafe.verify_failsafe_integrity()
-    assert is_ok, msg
+def _run_gui(args, mode: str) -> int:
+    from security.profile_store import ProfileStore
+    from ui.lockscreen import run_lockscreen
+    from windows.windows_integration import WindowsIntegration
+
+    windows = WindowsIntegration()
+    if not windows.acquire_single_instance():
+        println("Another VoxLock window is already running.")
+        return EXIT_OK
+
+    config = load_config(args.config)
+
+    # Single-user convenience: if the requested name has no profile but the
+    # machine has at least one enrolled user, use the first one. This keeps
+    # autostart working without hard-coding the username in the Run key.
+    username = args.user
+    store = ProfileStore()
+    if not store.exists(username):
+        users = store.list_users()
+        if users:
+            username = users[0]
+
+    try:
+        code = run_lockscreen(
+            username=username,
+            config=config,
+            kiosk=not args.no_kiosk,
+            device=args.device,
+        )
+    finally:
+        windows.release_single_instance()
+
+    if code != EXIT_OK and mode == "guard":
+        ok, message = windows.lock_workstation()
+        println(message)
+        return EXIT_DENIED if ok else EXIT_ERROR
+    return code
+
+
+def cmd_onboard(args) -> int:
+    """Open the first-run wizard (GUI enrollment, PIN, autostart)."""
+    from ui.setup_wizard import run_setup_wizard
+
+    config = load_config(args.config)
+    return run_setup_wizard(
+        config=config,
+        username=getattr(args, "user", "") or "",
+        device=getattr(args, "device", None),
+    )
+
+
+def cmd_launch(args) -> int:
+    """Entry point used when the packaged app is started without arguments."""
+    from types import SimpleNamespace
+
+    from security.profile_store import ProfileStore
+
+    users = ProfileStore().list_users()
+    if not users:
+        return cmd_onboard(args)
+
+    # The product is scoped to one enrolled user per Windows account. If more
+    # than one exists, use the first so a double-click still opens a lock screen.
+    gui_args = SimpleNamespace(
+        user=users[0],
+        config=args.config,
+        no_kiosk=False,
+        device=None,
+    )
+    return _run_gui(gui_args, "auth")
+
+
+def cmd_auth(args) -> int:
+    return _run_gui(args, "auth")
+
+
+def cmd_guard(args) -> int:
+    return _run_gui(args, "guard")
+
+
+def cmd_lock(args) -> int:
+    from windows.windows_integration import lock_workstation
+
+    ok, message = lock_workstation()
+    println(message)
+    return EXIT_OK if ok else EXIT_ERROR
+
+
+def cmd_download_models(args) -> int:
+    from voice_auth.embedding_engine import DEFAULT_MODEL_DIR, MODEL_SOURCE, SpeakerEmbedder
+
+    embedder = SpeakerEmbedder.instance(allow_download=True)
+    if embedder.is_downloaded and not args.force:
+        size = sum(p.stat().st_size for p in DEFAULT_MODEL_DIR.glob("*") if p.is_file())
+        println(f"Speaker model already installed at {DEFAULT_MODEL_DIR} ({size / 1e6:.1f} MB)")
+        return EXIT_OK
+
+    if args.force and DEFAULT_MODEL_DIR.exists():
+        shutil.rmtree(DEFAULT_MODEL_DIR, ignore_errors=True)
+
+    println(f"Downloading {MODEL_SOURCE} ...")
+    try:
+        embedder.download()
+        embedder.load()
+    except Exception as exc:
+        println(f"Download failed: {exc}")
+        return EXIT_ERROR
+
+    size = sum(p.stat().st_size for p in DEFAULT_MODEL_DIR.glob("*") if p.is_file())
+    println(f"Speaker model ready at {DEFAULT_MODEL_DIR} ({size / 1e6:.1f} MB)")
+    return EXIT_OK
+
+
+def cmd_models(args) -> int:
+    from voice_auth.embedding_engine import DEFAULT_MODEL_DIR, ENGINE_NAME, MODEL_SOURCE
+
+    installed = (DEFAULT_MODEL_DIR / "hyperparams.yaml").exists()
+    println(f"Engine  : {ENGINE_NAME}")
+    println(f"Source  : {MODEL_SOURCE}")
+    println(f"Location: {DEFAULT_MODEL_DIR}")
+    println(f"Status  : {'installed' if installed else 'not installed'}")
+    if installed:
+        size = sum(p.stat().st_size for p in DEFAULT_MODEL_DIR.glob("*") if p.is_file())
+        println(f"Size    : {size / 1e6:.1f} MB")
+    return EXIT_OK if installed else EXIT_ERROR
+
+
+def cmd_devices(args) -> int:
+    from voice_auth.audio_capture import MicrophoneError, list_input_devices
+
+    try:
+        devices = list_input_devices()
+    except MicrophoneError as exc:
+        println(f"No microphone backend: {exc}")
+        return EXIT_ERROR
+
+    if not devices:
+        println("No input devices found.")
+        return EXIT_ERROR
+
+    println("Input devices:")
+    for device in devices:
+        marker = " (default)" if device.is_default else ""
+        println(
+            f"  [{device.index}] {device.name}{marker} "
+            f"- {device.channels} ch @ {device.default_samplerate:.0f} Hz"
+        )
+    return EXIT_OK
+
+
+def cmd_status(args) -> int:
+    from security.lockout_manager import LockoutManager
+    from security.pin_auth import PINAuthenticationSystem
+    from security.profile_store import ProfileError, ProfileStore
+    from voice_auth.embedding_engine import DEFAULT_MODEL_DIR
+    from windows.windows_integration import WindowsIntegration
+
+    config = load_config(args.config)
+    store = ProfileStore()
+    windows = WindowsIntegration()
+    pins = PINAuthenticationSystem()
+    lockout = LockoutManager(
+        max_attempts=config.security.max_failed_attempts,
+        lockout_duration_minutes=config.security.lockout_duration_minutes,
+    )
+
+    println("VoxLock status")
+    println("=" * 60)
+    println(f"Model installed   : {'yes' if (DEFAULT_MODEL_DIR / 'hyperparams.yaml').exists() else 'no'}")
+    println(f"Autostart         : {'yes' if windows.is_autostart_installed() else 'no'}")
+    println(f"Kiosk configured  : {'yes' if config.ui.kiosk else 'no'}")
+    println(f"Failed attempts   : {config.security.max_failed_attempts} before lockout")
+    println(f"Lockout duration  : {config.security.lockout_duration_minutes} minutes")
+
+    users = store.list_users()
+    println(f"\nEnrolled users    : {len(users)}")
+    for username in users:
+        try:
+            profile = store.load(username)
+            println(
+                f"  - {username}: {profile.get('num_samples', 0)} samples, "
+                f"threshold {float(profile.get('threshold', 0)):.2f}, "
+                f"engine {profile.get('engine', 'unknown')}"
+            )
+        except ProfileError as exc:
+            println(f"  - {username}: unreadable ({exc})")
+
+        status = pins.get_pin_status(username)
+        locked = lockout.is_locked(username)
+        println(
+            f"      PIN {'set' if status['pin_set'] else 'not set'} · "
+            f"{'LOCKED OUT' if locked else 'not locked out'}"
+        )
+
+    if not users and not args.quiet:
+        println("\nEnroll a user with: python main.py enroll --user <name>")
+    return EXIT_OK
+
+
+def cmd_setup_pin(args) -> int:
+    from security.audit_logger import AuditLogger
+    from security.pin_auth import PINAuthenticationSystem
+
+    pin = args.pin
+    if not pin:
+        pin = getpass.getpass("New PIN (6-12 digits): ").strip()
+        confirm = getpass.getpass("Confirm PIN: ").strip()
+        if pin != confirm:
+            println("PINs do not match.")
+            return EXIT_ERROR
+
+    pins = PINAuthenticationSystem(audit_logger=AuditLogger())
+    if not pins.set_user_pin(args.user, pin):
+        println("PIN must be 6-12 digits.")
+        return EXIT_ERROR
+
+    println(f"PIN set for {args.user}.")
+    return EXIT_OK
+
+
+def cmd_verify_pin(args) -> int:
+    from security.audit_logger import AuditLogger
+    from security.pin_auth import PINAuthenticationSystem
+
+    pin = args.pin or getpass.getpass("PIN: ").strip()
+    result = PINAuthenticationSystem(audit_logger=AuditLogger()).verify_pin(
+        args.user, pin
+    )
+    println(result.get("reason", ""))
+    if result.get("authenticated"):
+        return EXIT_OK
+    return EXIT_LOCKED_OUT if result.get("locked_out") else EXIT_DENIED
+
+
+def cmd_reset_user(args) -> int:
+    from security.lockout_manager import LockoutManager
+    from security.pin_auth import PINAuthenticationSystem
+    from security.profile_store import ProfileStore
+
+    store = ProfileStore()
+    removed = store.delete(args.user)
+    PINAuthenticationSystem().remove_user_pin(args.user)
+    LockoutManager().clear_user(args.user)
+    println(
+        f"Reset {'complete' if removed else 'complete (no voice profile found)'} "
+        f"for {args.user}."
+    )
+    return EXIT_OK
+
+
+def cmd_verify_file(args) -> int:
+    """Verify a WAV file. Useful for support and automated tests."""
+    import numpy as np
+    import soundfile as sf
+
+    from voice_auth.verification_pipeline import VerificationPipeline
+
+    path = Path(args.file)
+    if not path.exists():
+        println(f"File not found: {path}")
+        return EXIT_ERROR
+    try:
+        audio, sr = sf.read(str(path), dtype="float32", always_2d=False)
+    except Exception as exc:
+        println(f"Could not read {path}: {exc}")
+        return EXIT_ERROR
+
+    audio = np.asarray(audio, dtype=np.float32)
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+
+    config = load_config(args.config)
+    result = VerificationPipeline(args.user, config=config).verify_audio(audio, sr=sr)
+    println(json.dumps(result, indent=2, default=float))
+    return EXIT_OK if result.get("authenticated") else EXIT_DENIED
+
+
+def cmd_doctor(args) -> int:
+    from voice_auth.embedding_engine import DEFAULT_MODEL_DIR
+
+    println("VoxLock diagnostics")
+    println("=" * 60)
+    failures = 0
+
+    def report(name: str, ok: bool, detail: str = "") -> None:
+        nonlocal failures
+        failures += 0 if ok else 1
+        println(f"[{'PASS' if ok else 'FAIL'}] {name}" + (f": {detail}" if detail else ""))
+
+    report("Python >= 3.10", sys.version_info >= (3, 10), sys.version.split()[0])
+
+    for module in ("numpy", "librosa", "soundfile", "sounddevice", "torch", "speechbrain", "cryptography", "PyQt5"):
+        try:
+            __import__(module)
+            report(f"import {module}", True)
+        except Exception as exc:
+            report(f"import {module}", False, str(exc))
+
+    report(
+        "Speaker model",
+        (DEFAULT_MODEL_DIR / "hyperparams.yaml").exists(),
+        str(DEFAULT_MODEL_DIR),
+    )
+
+    if getattr(args, "load_model", False):
+        try:
+            from voice_auth.embedding_engine import SpeakerEmbedder
+
+            embedder = SpeakerEmbedder.instance(allow_download=False)
+            embedder.load()
+            report("Speaker model load", True, "ECAPA-TDNN ready")
+        except Exception as exc:
+            report("Speaker model load", False, str(exc))
+
+    try:
+        from security.encryption import EncryptionManager
+
+        manager = EncryptionManager()
+        token = manager.encrypt_data("diagnostic")
+        ok = manager.decrypt_data(token) == "diagnostic"
+        report("Encryption round-trip", ok)
+    except Exception as exc:
+        report("Encryption round-trip", False, str(exc))
+
+    try:
+        from voice_auth.audio_capture import MicrophoneError, list_input_devices
+
+        devices = list_input_devices()
+        if getattr(args, "skip_hardware", False):
+            println(f"[INFO] Microphone: {len(devices)} input device(s) (hardware check skipped)")
+        else:
+            report("Microphone", bool(devices), f"{len(devices)} input device(s)" if devices else "none found")
+    except MicrophoneError as exc:
+        if getattr(args, "skip_hardware", False):
+            println(f"[INFO] Microphone: skipped ({exc})")
+        else:
+            report("Microphone", False, str(exc))
+
+    try:
+        from windows.windows_integration import WindowsIntegration
+
+        windows = WindowsIntegration()
+        report("Autostart", True, "installed" if windows.is_autostart_installed() else "not installed")
+        println(f"[INFO] Project root: {PROJECT_ROOT}")
+    except Exception as exc:
+        report("Windows integration", False, str(exc))
+
+    users = _enrolled_users()
+    println(
+        f"[INFO] Enrolled profile: {', '.join(users) if users else 'none (run `onboard` to enroll)'}"
+    )
+
+    println("-" * 60)
+    println(f"Result: {'all checks passed' if failures == 0 else f'{failures} check(s) failed'}")
+    return EXIT_OK if failures == 0 else EXIT_ERROR
+
+
+def cmd_config(args) -> int:
+    config = load_config(args.config)
+
+    if args.show or not any([args.set_key, args.save]):
+        println(json.dumps(asdict(config), indent=2, default=str))
+
+    if args.set_key:
+        for assignment in args.set_key:
+            if "=" not in assignment:
+                println(f"Invalid assignment (expected key=value): {assignment}")
+                return EXIT_ERROR
+            key, value = assignment.split("=", 1)
+            section, _, field = key.partition(".")
+            if not field or not hasattr(config, section):
+                println(f"Unknown setting: {key}")
+                return EXIT_ERROR
+            target = getattr(config, section)
+            if not hasattr(target, field):
+                println(f"Unknown setting: {key}")
+                return EXIT_ERROR
+            current = getattr(target, field)
+            try:
+                lowered = value.strip().lower()
+                if lowered in ("none", "null") and (
+                    current is None or field in {"input_device"}
+                ):
+                    parsed = None
+                elif isinstance(current, bool):
+                    parsed = lowered in ("1", "true", "yes", "on")
+                elif isinstance(current, int):
+                    parsed = int(value)
+                elif isinstance(current, float):
+                    parsed = float(value)
+                elif current is None:
+                    if lowered in ("none", "null", ""):
+                        parsed = None
+                    elif lowered.lstrip("-").isdigit():
+                        parsed = int(lowered)
+                    else:
+                        try:
+                            parsed = float(lowered)
+                        except ValueError:
+                            parsed = value
+                else:
+                    parsed = value
+            except ValueError:
+                println(f"Invalid value for {key}: {value}")
+                return EXIT_ERROR
+            setattr(target, field, parsed)
+
+    if args.save or args.set_key:
+        config.save_to_file(args.config)
+        println(f"\nSaved configuration to {args.config}")
+    return EXIT_OK
+
+
+def cmd_autostart_install(args) -> int:
+    from windows.windows_integration import WindowsIntegration
+
+    ok, message = WindowsIntegration().install_autostart(
+        mode=args.mode, user=args.user
+    )
+    println(message)
+    return EXIT_OK if ok else EXIT_ERROR
+
+
+def cmd_autostart_remove(args) -> int:
+    from windows.windows_integration import WindowsIntegration
+
+    ok, message = WindowsIntegration().remove_autostart()
+    println(message)
+    return EXIT_OK if ok else EXIT_ERROR
+
+
+def cmd_audit(args) -> int:
+    from security.audit_logger import AuditLogger
+
+    username = None if args.all or not args.user else args.user
+    entries = AuditLogger().read_logs(num_entries=args.limit, username=username)
+    if not entries:
+        println("No audit entries found.")
+        return EXIT_OK
+    for entry in entries:
+        println(json.dumps(entry, default=str))
+    return EXIT_OK
+
+
+def cmd_evaluate(args) -> int:
+    """Measure FAR/FRR/EER on labelled genuine and impostor recordings."""
+    from voice_auth.evaluation import evaluate_profile, format_report, report_to_json
+
+    genuine = Path(args.genuine)
+    impostor = Path(args.impostor)
+    if not genuine.is_dir():
+        println(f"Genuine folder not found: {genuine}")
+        return EXIT_ERROR
+    if not impostor.is_dir():
+        println(f"Impostor folder not found: {impostor}")
+        return EXIT_ERROR
+
+    try:
+        config = load_config(args.config)
+        report = evaluate_profile(
+            args.user,
+            genuine,
+            impostor,
+            default_threshold=config.security.default_similarity_threshold,
+            max_files=args.max_files,
+        )
+    except Exception as exc:  # noqa: BLE001 - reported to the user
+        println(f"Evaluation failed: {exc}")
+        return EXIT_ERROR
+
+    println(format_report(report))
+    if args.json:
+        output = Path(args.json)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(report_to_json(report), encoding="utf-8")
+        println(f"JSON report written to {output}")
+
+    summary = report.summary()
+    if summary["far_at_threshold"] is None or summary["frr_at_threshold"] is None:
+        return EXIT_ERROR
+    return EXIT_OK
+
+
+def _prompt_passphrase(confirm: bool) -> Optional[str]:
+    passphrase = getpass.getpass("Backup passphrase (min 8 characters): ")
+    if not passphrase:
+        return None
+    if confirm and passphrase != getpass.getpass("Confirm passphrase: "):
+        println("Passphrases do not match.")
+        return None
+    return passphrase
+
+
+def cmd_backup(args) -> int:
+    from datetime import datetime, timezone
+
+    from security.backup import BackupError, create_backup
+
+    passphrase = args.passphrase or _prompt_passphrase(confirm=True)
+    if not passphrase:
+        return EXIT_ERROR
+
+    output = args.output
+    if not output:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        output = str(Path("data") / "backups" / f"voice-lock-{stamp}.svlbak")
+    try:
+        path = create_backup(output, passphrase, root=PROJECT_ROOT)
+    except BackupError as exc:
+        println(f"Backup failed: {exc}")
+        return EXIT_ERROR
+    println(f"Backup written to {path}")
+    println("Keep the passphrase safe. It is not stored anywhere and cannot be recovered.")
+    return EXIT_OK
+
+
+def cmd_backup_info(args) -> int:
+    from security.backup import BackupError, backup_info
+
+    passphrase = args.passphrase or getpass.getpass("Backup passphrase: ")
+    try:
+        info = backup_info(args.input, passphrase)
+    except BackupError as exc:
+        println(f"Could not read backup: {exc}")
+        return EXIT_ERROR
+    println(json.dumps(info, indent=2, default=str))
+    return EXIT_OK
+
+
+def cmd_restore(args) -> int:
+    from security.backup import BackupError, restore_backup
+
+    passphrase = args.passphrase or getpass.getpass("Backup passphrase: ")
+    try:
+        restored = restore_backup(
+            args.input, passphrase, root=PROJECT_ROOT, force=args.force
+        )
+    except BackupError as exc:
+        println(f"Restore failed: {exc}")
+        return EXIT_ERROR
+    println(f"Restored {len(restored)} file(s):")
+    for name in restored:
+        println(f"  {name}")
+    println("Restart VoxLock or re-run `doctor` to confirm the profile is readable.")
+    return EXIT_OK
+
+
+def cmd_rotate_key(args) -> int:
+    from security.key_rotation import RotationError, rotate_master_key
+
+    try:
+        result = rotate_master_key(root=PROJECT_ROOT)
+    except RotationError as exc:
+        println(f"Key rotation failed: {exc}")
+        return EXIT_ERROR
+    println("Master key rotated.")
+    println(f"Re-encrypted {len(result['rotated_files'])} file(s).")
+    println(f"Previous key and files backed up to {result['backup_dir']}")
+    return EXIT_OK
+
+
+def cmd_support_bundle(args) -> int:
+    """Create a zip with diagnostics, logs, and config for support.
+
+    Secrets are excluded by design: no master key, no profiles, no PIN hashes,
+    and no raw audit entries. Users should still review the archive before
+    sharing it because logs can contain local usernames and paths.
+    """
+    import platform
+    import zipfile
+    from datetime import datetime, timezone
+
+    from security.audit_logger import AuditLogger
+    from security.profile_store import ProfileStore
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    output = Path(args.output or (Path("data") / "support" / f"support-{stamp}.zip"))
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    lines = [
+        "VoxLock support bundle",
+        f"Created: {datetime.now(timezone.utc).isoformat()}",
+        f"App version: 1.0.0",
+        f"Platform: {platform.platform()}",
+        f"Python: {sys.version.split()[0]}",
+        f"Frozen build: {bool(getattr(sys, 'frozen', False))}",
+        f"Executable: {sys.executable}",
+        f"Project root: {PROJECT_ROOT}",
+        "",
+        "Packages:",
+    ]
+    for module in ("numpy", "scipy", "librosa", "soundfile", "sounddevice", "torch", "speechbrain", "cryptography", "PyQt5"):
+        try:
+            imported = __import__(module)
+            lines.append(f"  {module}: {getattr(imported, '__version__', 'unknown')}")
+        except Exception as exc:  # noqa: BLE001
+            lines.append(f"  {module}: NOT AVAILABLE ({exc})")
+
+    try:
+        from voice_auth.embedding_engine import DEFAULT_MODEL_DIR
+
+        lines += ["", f"Speaker model directory: {DEFAULT_MODEL_DIR}"]
+        lines.append(
+            f"Speaker model present: {(DEFAULT_MODEL_DIR / 'hyperparams.yaml').exists()}"
+        )
+    except Exception as exc:  # noqa: BLE001
+        lines += ["", f"Speaker model check failed: {exc}"]
+
+    try:
+        lines += ["", f"Enrolled profiles: {', '.join(ProfileStore().list_users()) or 'none'}"]
+    except Exception as exc:  # noqa: BLE001
+        lines += ["", f"Profile check failed: {exc}"]
+
+    try:
+        stats = AuditLogger().get_statistics()
+        lines += ["", f"Audit statistics: {json.dumps(stats, default=str)}"]
+    except Exception as exc:  # noqa: BLE001
+        lines += ["", f"Audit statistics failed: {exc}"]
+
+    try:
+        from voice_auth.audio_capture import MicrophoneError, list_input_devices
+
+        devices = list_input_devices()
+        lines += ["", "Input devices:"]
+        for device in devices:
+            lines.append(
+                f"  [{device.index}] {device.name} "
+                f"({device.channels} ch, default={device.is_default})"
+            )
+    except MicrophoneError as exc:
+        lines += ["", f"Microphone check failed: {exc}"]
+
+    try:
+        from windows.windows_integration import WindowsIntegration
+
+        windows = WindowsIntegration()
+        lines += [
+            "",
+            f"Autostart installed: {windows.is_autostart_installed()}",
+            f"Autostart command: {windows.autostart_command()}",
+        ]
+    except Exception as exc:  # noqa: BLE001
+        lines += ["", f"Windows integration check failed: {exc}"]
+
+    try:
+        lines += [
+            "",
+            "Effective configuration:",
+            json.dumps(asdict(load_config(args.config)), indent=2, default=str),
+        ]
+    except Exception as exc:  # noqa: BLE001
+        lines += ["", f"Configuration check failed: {exc}"]
+
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("diagnostics.txt", "\n".join(lines) + "\n")
+        app_log = PROJECT_ROOT / "logs" / "app.log"
+        if app_log.is_file():
+            archive.write(app_log, arcname="logs/app.log")
+        archive.writestr(
+            "README.txt",
+            "This bundle contains diagnostics and the application log.\n"
+            "It does not contain voice profiles, the master key, PIN hashes, or\n"
+            "raw audit entries. Review diagnostics.txt and logs/app.log before\n"
+            "sharing; they can include local usernames and file paths.\n",
+        )
+
+    println(f"Support bundle written to {output}")
+    println("Review the contents before sharing; it includes local paths and usernames.")
+    return EXIT_OK
+
+
+def cmd_version(args) -> int:
+    println(f"{APP_NAME} {VERSION}")
+    println(f"Publisher: {PUBLISHER}")
+    println("Post-logon voice session lock for Windows")
+    return EXIT_OK
+
+
+def _enrolled_users() -> List[str]:
+    try:
+        from security.profile_store import ProfileStore
+
+        return ProfileStore().list_users()
+    except Exception:
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Argument parsing
+# ---------------------------------------------------------------------------
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="voxlock",
+        description=(
+            f"{APP_NAME} - a local, post-logon voice session lock for Windows. "
+            "Voice profiles and audit data stay on this PC."
+        ),
+    )
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="configuration file")
+    parser.add_argument("--debug", action="store_true", help="verbose logging")
+    parser.add_argument("--version", action="version", version=f"{APP_NAME} {VERSION}")
+
+    sub = parser.add_subparsers(dest="command")
+
+    def add(name: str, func, help_text: str, aliases: Sequence[str] = ()):
+        p = sub.add_parser(name, aliases=list(aliases), help=help_text)
+        p.set_defaults(func=func)
+        # Accepted after the subcommand as well, without clobbering the value
+        # parsed before it.
+        p.add_argument("--config", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        p.add_argument("--debug", action="store_true", default=argparse.SUPPRESS,
+                       help=argparse.SUPPRESS)
+        return p
+
+    p = add("setup", cmd_setup, "prepare directories, key, model, and optionally enroll")
+    p.add_argument("--user", default="authorized_user")
+    p.add_argument("--device", type=int, default=None)
+    p.add_argument("--no-download", action="store_true")
+    p.add_argument("--enroll", action="store_true", help="continue into enrollment")
+
+    p = add("enroll", cmd_enroll, "enroll a voice profile from the microphone")
+    p.add_argument("--user", default="authorized_user")
+    p.add_argument("--device", type=int, default=None, help="input device index")
+    p.add_argument("--no-download", action="store_true")
+
+    for name, func, text in (
+        ("auth", cmd_auth, "show the voice lock screen"),
+        ("guard", cmd_guard, "autostart mode: lock screen, lock Windows on failure"),
+    ):
+        p = add(name, func, text)
+        p.add_argument("--user", default="authorized_user")
+        p.add_argument("--device", type=int, default=None)
+        p.add_argument("--no-kiosk", action="store_true")
+
+    add("lock", cmd_lock, "lock the Windows workstation immediately")
+    add("download-models", cmd_download_models, "download the pretrained speaker model")
+    sub.choices["download-models"].add_argument("--force", action="store_true")
+    add("models", cmd_models, "show speaker model status")
+    add("devices", cmd_devices, "list microphone input devices")
+    p = add("status", cmd_status, "show model, users, PIN, and autostart status")
+    p.add_argument("--quiet", action="store_true")
+
+    p = add("setup-pin", cmd_setup_pin, "set the PIN fallback for a user")
+    p.add_argument("--user", default="authorized_user")
+    p.add_argument("--pin", default=None)
+
+    p = add("verify-pin", cmd_verify_pin, "verify a PIN from the command line")
+    p.add_argument("--user", default="authorized_user")
+    p.add_argument("--pin", default=None)
+
+    p = add("reset-user", cmd_reset_user, "remove a profile, PIN, and lockout state")
+    p.add_argument("--user", required=True)
+
+    p = add("verify-file", cmd_verify_file, "verify a WAV file against a profile")
+    p.add_argument("--user", default="authorized_user")
+    p.add_argument("--file", required=True)
+
+    p = add(
+        "evaluate",
+        cmd_evaluate,
+        "measure FAR/FRR/EER on labelled genuine and impostor WAV folders",
+    )
+    p.add_argument("--user", default="authorized_user")
+    p.add_argument("--genuine", required=True, help="folder of enrolled-speaker clips")
+    p.add_argument("--impostor", required=True, help="folder of other-speaker clips")
+    p.add_argument("--max-files", type=int, default=None)
+    p.add_argument("--json", default=None, help="write the full report as JSON")
+
+    p = add("backup", cmd_backup, "create a passphrase-encrypted backup of profiles")
+    p.add_argument("--output", default=None)
+    p.add_argument("--passphrase", default=None, help="for automation; otherwise prompt")
+
+    p = add("backup-info", cmd_backup_info, "show metadata for a backup file")
+    p.add_argument("--input", required=True)
+    p.add_argument("--passphrase", default=None)
+
+    p = add("restore", cmd_restore, "restore profiles from a backup file")
+    p.add_argument("--input", required=True)
+    p.add_argument("--passphrase", default=None)
+    p.add_argument("--force", action="store_true", help="replace existing profiles")
+
+    add("rotate-key", cmd_rotate_key, "rotate the master key and re-encrypt stored data")
+
+    p = add(
+        "support-bundle",
+        cmd_support_bundle,
+        "create a zip of diagnostics and logs for support (no secrets)",
+    )
+    p.add_argument("--output", default=None)
+
+    add("doctor", cmd_doctor, "run environment and system diagnostics")
+    sub.choices["doctor"].add_argument(
+        "--load-model",
+        action="store_true",
+        help="also load the speaker model (slow, validates packaged builds)",
+    )
+    sub.choices["doctor"].add_argument(
+        "--skip-hardware",
+        action="store_true",
+        help="skip the microphone check (use on headless/CI machines)",
+    )
+
+    p = add("config", cmd_config, "show or update configuration")
+    p.add_argument("--show", action="store_true")
+    p.add_argument("--save", action="store_true")
+    p.add_argument(
+        "--set",
+        dest="set_key",
+        action="append",
+        metavar="SECTION.FIELD=VALUE",
+        help="set a value, for example security.max_failed_attempts=5",
+    )
+
+    p = add("install-autostart", cmd_autostart_install, "start VoxLock at Windows sign-in")
+    p.add_argument("--mode", default="guard", choices=["guard", "auth"])
+    p.add_argument("--user", default=None, help="profile to unlock at startup")
+
+    add("uninstall-autostart", cmd_autostart_remove, "remove the autostart entry")
+    p = add("audit", cmd_audit, "print recent decrypted audit entries")
+    p.add_argument("--user", default=None)
+    p.add_argument("--all", action="store_true", help="include every user")
+    p.add_argument("--limit", type=int, default=20)
+
+    p = add("onboard", cmd_onboard, "open the first-run setup wizard (GUI)")
+    p.add_argument("--user", default="")
+    p.add_argument("--device", type=int, default=None)
+
+    add(
+        "launch",
+        cmd_launch,
+        "open the app: setup wizard when no profile exists, otherwise the lock screen",
+    )
+
+    add("version", cmd_version, "print version information")
+
+    return parser
+
+
+def _apply_legacy_mode(argv: List[str]) -> List[str]:
+    """Map the old ``--mode X`` / ``--username`` interface onto subcommands."""
+    normalised: List[str] = []
+    for token in argv:
+        if token == "--username":
+            normalised.append("--user")
+        elif token in ("--enable-face", "--enable-iris"):
+            # Experimental biometrics are not part of the product path.
+            continue
+        else:
+            normalised.append(token)
+    argv = normalised
+
+    if "--mode" not in argv:
+        return argv
+
+    index = argv.index("--mode")
+    if index + 1 >= len(argv):
+        return argv
+
+    legacy = argv[index + 1]
+    rest = argv[:index] + argv[index + 2:]
+    mapping = {
+        "auth": "auth",
+        "enroll": "enroll",
+        "guard": "guard",
+        "setup": "setup",
+        "test": "doctor",
+        "doctor": "doctor",
+        "config": "config",
+        "setup-pin": "setup-pin",
+        "verify-pin": "verify-pin",
+        "lock": "lock",
+        "status": "status",
+        "download-models": "download-models",
+    }
+    subcommand = mapping.get(legacy)
+    if subcommand is None:
+        println(f"Unknown legacy mode: {legacy}")
+        return ["--help"]
+    return [subcommand] + rest
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    _attach_parent_console()
+    os.chdir(PROJECT_ROOT)
+    ensure_directories()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    argv = _apply_legacy_mode(argv)
+    if not argv and getattr(sys, "frozen", False):
+        # A double-click of the packaged executable is the consumer entry point.
+        argv = ["launch"]
+
+    parser = build_parser()
+    args, extra = parser.parse_known_args(argv)
+    if extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+
+    configure_logging(debug=args.debug)
+    logger.info("VoxLock started: %s", " ".join(argv) if argv else "no arguments")
+
+    if getattr(args, "func", None) is None:
+        parser.print_help()
+        return EXIT_OK
+    try:
+        return int(args.func(args))
+    except KeyboardInterrupt:
+        println("\nCancelled.")
+        return EXIT_ERROR
+    except Exception as exc:
+        logger.error("Unhandled error: %s", exc)
+        if args.debug:
+            traceback.print_exc()
+        println(f"Error: {exc}")
+        return EXIT_ERROR
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

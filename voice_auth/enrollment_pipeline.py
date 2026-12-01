@@ -1,140 +1,286 @@
 """
-Enrollment Pipeline - Collect voice samples and train user profile
-User speaks 5 sentences, system extracts and encrypts voice embeddings
+Voice enrollment pipeline.
+
+Records real audio from the microphone, extracts pretrained ECAPA embeddings,
+checks that the samples are consistent, calibrates a per-user threshold, and
+stores an encrypted profile. Raw audio is not persisted.
 """
 
-import numpy as np
-from pathlib import Path
-import json
-import soundfile as sf
+from __future__ import annotations
 
-from voice_auth.voice_processor import VoiceProcessor
-from ai_models.model_inference import ModelInference
-from security.encryption import EncryptionManager
-from voice_bot.tts_engine import SivajiTTS
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+import numpy as np
+
+from config.system_config import SystemConfig
+from security.audit_logger import AuditLogger
+from security.profile_store import ProfileStore
+from voice_auth.audio_capture import AudioCapture, MicrophoneError
+from voice_auth.embedding_engine import (
+    EMBEDDING_DIM,
+    EMBEDDING_VERSION,
+    ENGINE_NAME,
+    AudioQualityError,
+    SpeakerEmbedder,
+    analyse_quality,
+    calibrate_threshold,
+)
+from voice_auth.liveness_detector import LivenessDetector
+
+ENROLLMENT_SENTENCES = [
+    "The quick brown fox jumps over the lazy dog near the river bank.",
+    "Please confirm my identity with the voice security system today.",
+    "This is a different sentence used to build my voice profile.",
+    "Authentication should work reliably in a quiet room with a good microphone.",
+    "My voice is my password and I am the only person who should have access.",
+    "The meeting starts at nine thirty in the morning on Tuesday next week.",
+]
+
+
+@dataclass
+class EnrollmentResult:
+    success: bool
+    username: str
+    samples_used: int
+    threshold: float
+    intra_similarity: float
+    message: str
+    profile_path: Optional[str] = None
+
+
+def _progress_bar(value: float, width: int = 24) -> str:
+    value = float(np.clip(value, 0.0, 1.0))
+    filled = int(round(value * width))
+    return "[" + "#" * filled + "." * (width - filled) + "]"
 
 
 class EnrollmentPipeline:
-    """Manage user voice enrollment"""
-    
-    ENROLLMENT_SENTENCES = [
-        "The quick brown fox jumps over the lazy dog",
-        "Sivaji is the most advanced security system ever created",
-        "My voice is my password and my identity",
-        "Authentication complete and system is now accessible",
-        "Unauthorized users will be denied immediate access"
-    ]
-    
-    def __init__(self, username="authorized_user", debug=False):
+    """Enroll one user from live microphone samples."""
+
+    def __init__(
+        self,
+        username: str = "authorized_user",
+        config: Optional[SystemConfig] = None,
+        device: Optional[int] = None,
+        allow_download: bool = True,
+        debug: bool = False,
+    ) -> None:
         self.username = username
+        self.config = config or SystemConfig.defaults()
+        self.device = device if device is not None else self.config.audio.input_device
+        self.allow_download = allow_download
         self.debug = debug
-        self.voice_processor = VoiceProcessor()
-        self.model_inference = ModelInference()
-        self.encryption = EncryptionManager()
-        self.tts = SivajiTTS()
-        
-        # Setup directories
-        self.enrollment_dir = Path("enrollment_data") / username
-        self.enrollment_dir.mkdir(parents=True, exist_ok=True)
-        
-    def record_sample(self, sentence_idx, audio_data):
-        """Store recorded audio sample"""
-        sample_path = self.enrollment_dir / f"sample_{sentence_idx}.wav"
-        sf.write(sample_path, audio_data, self.voice_processor.sample_rate)
-        return sample_path
-    
-    def extract_embedding_from_audio(self, audio_data):
-        """Extract speaker embedding from audio using trained model"""
-        try:
-            # Process audio
-            audio_processed = audio_data / (np.max(np.abs(audio_data)) + 1e-8)
-            
-            # Extract features
-            mfcc = self.voice_processor.extract_mfcc(audio_processed)
-            mfcc = self.voice_processor.pad_features(mfcc, target_length=50)
-            
-            # Get embedding from model (last layer before classification)
-            embedding = self.model_inference.extract_embedding(mfcc)
-            
-            return embedding
-        except Exception as e:
-            print(f"Error extracting embedding: {e}")
-            return None
-    
-    def create_user_profile(self, embeddings):
+
+        self.store = ProfileStore()
+        self.audit = AuditLogger()
+        self.liveness = LivenessDetector(sample_rate=self.config.audio.sample_rate)
+        self.embedder = SpeakerEmbedder.instance(allow_download=allow_download)
+
+    # ------------------------------------------------------------------
+    # Model / readiness
+    # ------------------------------------------------------------------
+    def prepare(self) -> None:
+        """Load (or download) the pretrained speaker model up front."""
+        if not self.embedder.is_downloaded:
+            print("[..] Downloading pretrained speaker model (one time, ~85 MB)...")
+        self.embedder.load()
+
+    # ------------------------------------------------------------------
+    # Pure enrollment from provided audio
+    # ------------------------------------------------------------------
+    def enroll_samples(self, samples: List[np.ndarray]) -> EnrollmentResult:
         """
-        Create user voice profile from multiple embeddings
-        Stores mean embedding and covariance matrix
+        Build a profile from already-captured audio samples.
+
+        This path is used by tests and by the GUI onboarding flow. It performs
+        the same quality, liveness, consistency, and calibration checks as the
+        microphone flow.
         """
-        embeddings = np.array(embeddings)
-        
-        profile = {
-            'username': self.username,
-            'enrollment_date': str(np.datetime64('now')),
-            'num_samples': len(embeddings),
-            'mean_embedding': embeddings.mean(axis=0).tolist(),
-            'std_embedding': embeddings.std(axis=0).tolist(),
-            'embedding_dim': embeddings.shape[1],
-        }
-        
-        return profile
-    
-    def save_encrypted_profile(self, profile):
-        """Encrypt and save user profile"""
-        encrypted_profile = self.encryption.encrypt_data(
-            json.dumps(profile, default=float)
-        )
-        
-        cred_path = Path("security/credentials") / f"{self.username}.enc"
-        cred_path.parent.mkdir(parents=True, exist_ok=True)
-        
-        with open(cred_path, 'wb') as f:
-            f.write(encrypted_profile)
-        
-        print(f"\n✓ User profile saved (encrypted): {cred_path}")
-    
-    def run_enrollment(self):
-        """Run complete enrollment process"""
-        print("\n" + "="*60)
-        print(f"ENROLLMENT: {self.username}")
-        print("="*60)
-        print("\nYou will speak 5 sentences to create your voice profile.")
-        print("Speak clearly and naturally.\n")
-        
-        embeddings = []
-        
-        for i, sentence in enumerate(self.ENROLLMENT_SENTENCES, 1):
-            print(f"\n[{i}/5] Speak this sentence:")
-            print(f'     "{sentence}"')
-            print("\nPress ENTER when ready to record (recording will be 5 seconds)...")
-            input()
-            
-            # Simulate recording (in real implementation, use PyAudio)
-            print(f"Recording... (this would record 5 seconds of audio)")
-            
-            # For demo, generate synthetic audio
-            audio_data = np.random.randn(16000 * 5) * 0.1  # 5 seconds @ 16kHz
-            
-            # Save sample
-            self.record_sample(i-1, audio_data)
-            
-            # Extract embedding
-            embedding = self.extract_embedding_from_audio(audio_data)
-            if embedding is not None:
+        min_samples = self.config.enrollment.min_samples
+
+        embeddings: list[np.ndarray] = []
+        liveness_scores: list[float] = []
+        durations: list[float] = []
+        rejected: list[str] = []
+
+        for index, sample in enumerate(samples, start=1):
+            try:
+                quality = analyse_quality(sample, sr=self.config.audio.sample_rate)
+                if quality.duration_seconds < self.config.security.min_audio_seconds:
+                    rejected.append(f"sample {index}: too short")
+                    continue
+
+                liveness = float(
+                    self.liveness.compute_liveness_score(
+                        sample, sr=self.config.audio.sample_rate
+                    )
+                )
+                if liveness < 0.35:
+                    rejected.append(f"sample {index}: liveness check failed")
+                    continue
+
+                embedding = self.embedder.embed(sample, sr=self.config.audio.sample_rate)
                 embeddings.append(embedding)
-                print(f"✓ Sample {i} processed")
-            else:
-                print(f"✗ Failed to process sample {i}")
-        
-        if len(embeddings) >= 3:
-            # Create and save profile
-            profile = self.create_user_profile(embeddings)
-            self.save_encrypted_profile(profile)
-            
-            self.tts.speak(
-                "Enrollment successful. Your voice profile has been created. "
-                "You can now use the system."
+                liveness_scores.append(liveness)
+                durations.append(quality.duration_seconds)
+                if self.debug:
+                    print(f"[OK] Sample {index}: liveness={liveness:.2f}")
+            except (AudioQualityError, Exception) as exc:
+                rejected.append(f"sample {index}: {exc}")
+
+        if len(embeddings) < min_samples:
+            message = (
+                f"Enrollment failed: {len(embeddings)} usable samples, "
+                f"{min_samples} required. " + "; ".join(rejected[:4])
             )
-            print("\n✓ Enrollment complete!")
-        else:
-            print("\n✗ Enrollment failed: not enough valid samples")
+            self.audit.log_security_event(
+                "ENROLLMENT_FAILED", f"user={self.username} reason={message}"
+            )
+            return EnrollmentResult(
+                False, self.username, len(embeddings), 0.0, 0.0, message
+            )
+
+        threshold, weakest = calibrate_threshold(
+            embeddings,
+            margin=self.config.enrollment.threshold_margin,
+        )
+        if weakest < self.config.enrollment.min_intra_similarity:
+            message = (
+                "Enrollment rejected: the samples do not sound consistent "
+                f"(weakest same-speaker similarity {weakest:.2f}, need "
+                f"{self.config.enrollment.min_intra_similarity:.2f}). "
+                "Record again in the same quiet room, without changing microphone."
+            )
+            self.audit.log_security_event(
+                "ENROLLMENT_INCONSISTENT", f"user={self.username} weakest={weakest:.3f}"
+            )
+            return EnrollmentResult(
+                False, self.username, len(embeddings), 0.0, weakest, message
+            )
+
+        centroid = np.mean(np.stack(embeddings), axis=0)
+        norm = float(np.linalg.norm(centroid))
+        if norm > 0:
+            centroid = centroid / norm
+
+        profile: Dict = {
+            "schema_version": 2,
+            "username": self.username,
+            "engine": ENGINE_NAME,
+            "embedding_version": EMBEDDING_VERSION,
+            "embedding_dim": EMBEDDING_DIM,
+            "sample_rate": self.config.audio.sample_rate,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "num_samples": len(embeddings),
+            "embeddings": [e.astype(float).tolist() for e in embeddings],
+            "centroid": centroid.astype(float).tolist(),
+            "threshold": float(threshold),
+            "intra_similarity": float(weakest),
+            "liveness_mean": float(np.mean(liveness_scores)),
+            "duration_mean_seconds": float(np.mean(durations)),
+        }
+
+        path = self.store.save(self.username, profile)
+        self.audit.log_security_event(
+            "ENROLLMENT_COMPLETE",
+            f"user={self.username} samples={len(embeddings)} threshold={threshold:.3f}",
+        )
+        message = (
+            f"Enrollment complete: {len(embeddings)} samples, "
+            f"threshold {threshold:.2f}, consistency {weakest:.2f}."
+        )
+        return EnrollmentResult(
+            True,
+            self.username,
+            len(embeddings),
+            float(threshold),
+            float(weakest),
+            message,
+            str(path),
+        )
+
+    # ------------------------------------------------------------------
+    # Interactive microphone enrollment
+    # ------------------------------------------------------------------
+    def run_enrollment(self) -> EnrollmentResult:
+        """Guided CLI enrollment. Returns a structured result."""
+        print("\n" + "=" * 66)
+        print(f"VOICE ENROLLMENT - {self.username}")
+        print("=" * 66)
+        print(f"Samples required: {self.config.enrollment.min_samples} "
+              f"(of {self.config.enrollment.samples} attempts)")
+        print("Use the same microphone and a quiet room for every sample.\n")
+
+        try:
+            self.prepare()
+        except Exception as exc:
+            return EnrollmentResult(
+                False, self.username, 0, 0.0, 0.0, f"Speaker model unavailable: {exc}"
+            )
+
+        capture = AudioCapture(
+            sample_rate=self.config.audio.sample_rate,
+            device=self.device,
+            blocksize=self.config.audio.blocksize,
+            min_rms=self.config.audio.min_rms,
+        )
+
+        samples: list[np.ndarray] = []
+        attempts = 0
+        max_attempts = max(self.config.enrollment.samples, self.config.enrollment.min_samples)
+
+        while len(samples) < self.config.enrollment.min_samples and attempts < max_attempts:
+            sentence = ENROLLMENT_SENTENCES[attempts % len(ENROLLMENT_SENTENCES)]
+            print(f"\n[{len(samples) + 1}/{self.config.enrollment.min_samples}] Say:")
+            print(f'    "{sentence}"')
+            input("Press ENTER, then start speaking...")
+
+            remaining = self.config.enrollment.seconds_per_sample
+            print("Recording", end="", flush=True)
+            last = [0.0]
+
+            def on_level(rms: float, peak: float) -> None:
+                # Print a compact live level bar at most 20 times per second.
+                now = time.monotonic()
+                if now - last[0] < 0.05:
+                    return
+                last[0] = now
+                print("\rRecording " + _progress_bar(min(rms * 8, 1.0)), end="", flush=True)
+
+            try:
+                audio = capture.record(
+                    max_seconds=remaining,
+                    silence_timeout=self.config.audio.silence_timeout_seconds,
+                    min_seconds=0.8,
+                    level_callback=on_level,
+                )
+            except MicrophoneError as exc:
+                print(f"\n[FAIL] {exc}")
+                attempts += 1
+                continue
+            finally:
+                print("\r" + " " * 50 + "\r", end="", flush=True)
+
+            attempts += 1
+            try:
+                liveness = float(
+                    self.liveness.compute_liveness_score(
+                        audio, sr=self.config.audio.sample_rate
+                    )
+                )
+                if liveness < 0.35:
+                    print(f"[FAIL] Liveness check failed ({liveness:.2f}). Try again.")
+                    continue
+                self.embedder.embed(audio, sr=self.config.audio.sample_rate)
+                samples.append(audio)
+                print(f"[OK] Sample captured ({audio.size / self.config.audio.sample_rate:.1f}s, "
+                      f"liveness {liveness:.2f})")
+            except AudioQualityError as exc:
+                print(f"[FAIL] {exc}. Try again.")
+
+        result = self.enroll_samples(samples)
+        print("\n" + result.message)
+        return result

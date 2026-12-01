@@ -1,1 +1,1 @@
-"""Sivaji-Style Voice Bot - TTS and Audio Responses"""
+"""VoxLock-Style Voice Bot - TTS and Audio Responses"""

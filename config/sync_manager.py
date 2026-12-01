@@ -1,8 +1,7 @@
 """
-OFFLINE-ONLINE SYNC MANAGER
-Synchronizes offline-cached data with online systems
-Ensures data consistency across online and offline operations
-Bank-level security for data synchronization
+Sync manager (experimental, not used by the product path).
+
+The product does not sync profiles or audit data anywhere.
 """
 
 import json

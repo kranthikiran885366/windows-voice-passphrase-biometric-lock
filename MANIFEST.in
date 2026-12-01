@@ -1,0 +1,17 @@
+include README.md
+include LICENSE
+include CHANGELOG.md
+include CONTRIBUTING.md
+include SECURITY.md
+include requirements.txt
+include requirements-dev.txt
+include requirements-legacy.txt
+include voxlock.spec
+include config/system_config.json
+include windows/app_icon.ico
+include windows/version_info.txt
+recursive-include docs *.md
+recursive-include tests *.py
+recursive-include hooks *.py
+recursive-include installer *.iss
+recursive-include scripts *.ps1

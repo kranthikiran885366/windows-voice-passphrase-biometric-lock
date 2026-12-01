@@ -1,44 +1,38 @@
 """
-Startup Script - Executed before desktop access
-Launches Sivaji authentication
+Legacy startup wrapper.
+
+This script is kept for users who already scheduled it. It launches the normal
+``auth`` mode and locks the workstation if authentication fails. New installs
+should use ``python main.py install-autostart``, which launches ``guard`` mode
+directly.
 """
 
+import subprocess
 import sys
 from pathlib import Path
-import subprocess
 
-def main():
-    """Execute Sivaji authentication at startup"""
-    project_root = Path(__file__).parent.parent
+
+def main() -> bool:
+    project_root = Path(__file__).resolve().parent.parent
     main_script = project_root / "main.py"
-    
-    print("\n" + "="*60)
-    print("SIVAJI SECURITY SYSTEM - STARTUP")
-    print("="*60)
-    print("\nInitializing voice biometric authentication...")
-    
+
+    print("VoxLock - legacy startup wrapper")
     try:
-        # Run main authentication
         result = subprocess.run(
             [sys.executable, str(main_script), "--mode", "auth"],
-            check=False
+            check=False,
         )
-        
-        # Return code 0 = authentication success
         if result.returncode == 0:
-            print("✓ Authentication successful. Proceeding to desktop...")
+            print("Authentication successful.")
             return True
-        else:
-            print("✗ Authentication failed. Desktop access denied.")
-            # Lock desktop
-            subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"])
-            return False
-    
-    except Exception as e:
-        print(f"✗ Error during startup: {e}")
+
+        print("Authentication failed; locking the workstation.")
+        subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"], check=False)
+        return False
+    except Exception as exc:
+        print(f"Startup error: {exc}")
         return False
 
 
 if __name__ == "__main__":
-    success = main()
-    sys.exit(0 if success else 1)
+    sys.exit(0 if main() else 1)
