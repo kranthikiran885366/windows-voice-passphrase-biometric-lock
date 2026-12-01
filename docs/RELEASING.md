@@ -70,18 +70,24 @@ build that has not passed the packaged `doctor --load-model` check.
 
 ### Publisher metadata
 
-The publisher is **VoxLock Labs**. It is embedded in three places and must stay
-in sync:
+The publisher is **VoxLock Labs**. `config/branding.py` is the source of truth
+for the product name, publisher, version, copyright, repository URL, and icon
+path. The values are duplicated in build files that cannot import Python, and
+`tests/test_branding.py` fails when they drift. Keep these in sync:
 
 - `windows/version_info.txt`: `CompanyName`, `ProductName`, `FileDescription`,
   `LegalCopyright`, `OriginalFilename` (used by `EXE(version=...)` in
   `voxlock.spec`).
-- `installer/VoxLock.iss`: `AppPublisher` and the `VersionInfo*` directives.
+- `installer/VoxLock.iss`: `AppPublisher`, `AppPublisherURL`, `AppSupportURL`,
+  `AppUpdatesURL`, `AppCopyright`, and the `VersionInfo*` directives.
+- `windows/app_icon.ico`: multi-resolution icon embedded in the executable,
+  installer, shortcuts, and Qt windows.
 - The Authenticode certificate subject, which is set by the signing identity,
   not by this repository. Use the same legal entity name on the certificate.
 
-Bump the version in `main.py`, `pyproject.toml`, `windows/version_info.txt`,
-`installer/VoxLock.iss`, and `CHANGELOG.md` together.
+Bump the version in `config/branding.py`, `pyproject.toml`,
+`windows/version_info.txt`, `installer/VoxLock.iss`, and `CHANGELOG.md`
+together, then run `python -m pytest tests/test_branding.py -q`.
 
 ## 6. Automated release
 

@@ -23,6 +23,16 @@ All notable changes to VoxLock are documented here. The format follows
   present, and publishes checksums.
 - Privacy notice, support guide, release guide, and a git-history purge script.
 - Accessibility labels on the wizard and lock screen controls.
+- `about` and `users` commands for publisher details and per-PC profile
+  discovery.
+- Smart App Control detection in `doctor`, with guidance for blocked unsigned
+  builds.
+- `config/branding.py` as the single source of truth for product name,
+  publisher, version, copyright, repository URL, and icon path.
+- Multi-resolution application icon applied to the executable, installer,
+  shortcuts, and Qt windows through `ui/icons.py`.
+- `tests/test_branding.py` to keep the PyInstaller version resource, Inno Setup
+  metadata, `pyproject.toml`, and the icon in sync with `config.branding`.
 
 ### Changed
 
@@ -30,7 +40,12 @@ All notable changes to VoxLock are documented here. The format follows
   **VoxLock Labs**. The executable is now `VoxLock.exe`; install paths,
   shortcuts, the autostart entry, and release artifacts use the new name.
 - Executables and the installer now carry publisher/version metadata
-  (`CompanyName`, `ProductName`, `FileDescription`, `LegalCopyright`).
+  (`CompanyName`, `ProductName`, `FileDescription`, `LegalCopyright`), plus
+  publisher/support/update URLs and the copyright in the installer.
+- The lock screen and setup wizard show the publisher and version, and Qt
+  windows use the product icon instead of the default Python icon.
+- Installer requires Windows 10 or newer, records a setup log, and keeps the
+  per-user install model.
 - Packaged builds started without arguments now open the setup wizard or lock
   screen instead of printing help.
 

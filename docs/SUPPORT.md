@@ -6,6 +6,8 @@
 
    ```powershell
    python main.py doctor --load-model
+   python main.py about
+   python main.py users
    ```
 
    In a packaged build, run `VoxLock.exe doctor --load-model` from a

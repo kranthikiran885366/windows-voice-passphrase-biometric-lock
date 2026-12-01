@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 IS_WINDOWS = sys.platform == "win32"
 APP_NAME = "VoxLock"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+#: Smart App Control policy value. 0 = off, 1 = enforced, 2 = evaluation.
+SAC_POLICY_KEY = r"SYSTEM\CurrentControlSet\Control\CI\Policy"
+SAC_POLICY_VALUE = "VerifiedAndReputablePolicyState"
 PROJECT_ROOT = (
     Path(sys.executable).resolve().parent
     if getattr(sys, "frozen", False)
@@ -37,6 +40,33 @@ def is_admin() -> bool:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         return False
+
+
+def smart_app_control_state() -> str:
+    """Return the Smart App Control state for this PC.
+
+    Values follow the Windows policy value:
+    ``off``, ``on`` (enforced), ``evaluation``, ``unknown``, or
+    ``unsupported`` on non-Windows platforms. Unsigned executables can be
+    blocked when the state is ``on`` or ``evaluation``.
+    """
+    if not IS_WINDOWS:
+        return "unsupported"
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, SAC_POLICY_KEY, 0, winreg.KEY_READ
+        ) as key:
+            value, _ = winreg.QueryValueEx(key, SAC_POLICY_VALUE)
+    except FileNotFoundError:
+        # Value is absent on systems that have never enabled Smart App Control.
+        return "off"
+    except Exception as exc:
+        logger.debug("Could not read Smart App Control state: %s", exc)
+        return "unknown"
+
+    return {0: "off", 1: "on", 2: "evaluation"}.get(int(value), "unknown")
 
 
 def lock_workstation() -> Tuple[bool, str]:
