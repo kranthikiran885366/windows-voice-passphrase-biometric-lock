@@ -101,6 +101,29 @@ jobs:
           if ($info.CompanyName -ne "VoxLock Labs") { throw "Wrong installer CompanyName: $($info.CompanyName)" }
           if ($info.ProductName -ne "VoxLock") { throw "Wrong installer ProductName: $($info.ProductName)" }
 
+      - name: Installer smoke test
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "dist\installer\*.exe" | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP "VoxLockInstalled"
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/DIR=$dir" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer failed with exit code $($install.ExitCode)" }
+
+          $exe = Join-Path $dir "VoxLock.exe"
+          if (-not (Test-Path $exe)) { throw "Installed VoxLock.exe is missing" }
+          if (-not (Test-Path (Join-Path $dir "licenses\LGPL-3.0.txt"))) { throw "LGPL license text was not installed" }
+
+          $doctor = Start-Process -FilePath $exe -ArgumentList "doctor","--load-model","--skip-hardware" -Wait -PassThru
+          $log = Join-Path $dir "logs\app.log"
+          if (Test-Path $log) { Get-Content $log -Tail 30 }
+          if ($doctor.ExitCode -ne 0) { throw "Installed doctor failed with exit code $($doctor.ExitCode)" }
+
+          $uninstall = Join-Path $dir "unins000.exe"
+          if (Test-Path $uninstall) {
+            $removed = Start-Process -FilePath $uninstall -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+            if ($removed.ExitCode -ne 0) { throw "Uninstall failed with exit code $($removed.ExitCode)" }
+          }
+
       - name: Checksums
         shell: pwsh
         run: |

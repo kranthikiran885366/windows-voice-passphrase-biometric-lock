@@ -33,6 +33,10 @@ All notable changes to VoxLock are documented here. The format follows
   shortcuts, and Qt windows through `ui/icons.py`.
 - `tests/test_branding.py` to keep the PyInstaller version resource, Inno Setup
   metadata, `pyproject.toml`, and the icon in sync with `config.branding`.
+- Offscreen smoke tests that construct the setup wizard and lock screen with
+  PySide6.
+- `licenses/LGPL-3.0.txt` and `licenses/GPL-3.0.txt`, bundled with the app and
+  installer.
 
 ### Changed
 
@@ -46,6 +50,10 @@ All notable changes to VoxLock are documented here. The format follows
   windows use the product icon instead of the default Python icon.
 - Installer requires Windows 10 or newer, records a setup log, and keeps the
   per-user install model.
+- The GUI toolkit moved from GPL-3.0/commercial PyQt5 to **LGPL-3.0 PySide6**
+  (Qt 6), removing the PyQt commercial-license blocker for proprietary
+  distribution. Qt/PySide6 remain dynamically linked and their license texts
+  ship in `licenses/`.
 - Packaged builds started without arguments now open the setup wizard or lock
   screen instead of printing help.
 

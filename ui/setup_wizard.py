@@ -18,9 +18,9 @@ import sys
 from typing import List, Optional
 
 import numpy as np
-from PyQt5.QtCore import QObject, QRegularExpression, Qt, QThread, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QRegularExpressionValidator
-from PyQt5.QtWidgets import (
+from PySide6.QtCore import QObject, QRegularExpression, Qt, QThread, Signal, Slot
+from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
@@ -55,13 +55,13 @@ MIN_LIVENESS = 0.35
 
 
 class _WarmupWorker(QObject):
-    finished = pyqtSignal(bool, str)
+    finished = Signal(bool, str)
 
     def __init__(self, pipeline: EnrollmentPipeline) -> None:
         super().__init__()
         self.pipeline = pipeline
 
-    @pyqtSlot()
+    @Slot()
     def run(self) -> None:
         try:
             self.pipeline.prepare()
@@ -71,16 +71,16 @@ class _WarmupWorker(QObject):
 
 
 class _RecordWorker(QObject):
-    level = pyqtSignal(float)
-    accepted = pyqtSignal(object)
-    rejected = pyqtSignal(str)
+    level = Signal(float)
+    accepted = Signal(object)
+    rejected = Signal(str)
 
     def __init__(self, config: SystemConfig, device: Optional[int]) -> None:
         super().__init__()
         self.config = config
         self.device = device
 
-    @pyqtSlot()
+    @Slot()
     def run(self) -> None:
         try:
             capture = AudioCapture(
@@ -129,14 +129,14 @@ class _RecordWorker(QObject):
 
 
 class _EnrollWorker(QObject):
-    finished = pyqtSignal(object)
+    finished = Signal(object)
 
     def __init__(self, pipeline: EnrollmentPipeline, samples: List[np.ndarray]) -> None:
         super().__init__()
         self.pipeline = pipeline
         self.samples = list(samples)
 
-    @pyqtSlot()
+    @Slot()
     def run(self) -> None:
         try:
             self.finished.emit(self.pipeline.enroll_samples(self.samples))
@@ -740,5 +740,5 @@ def run_setup_wizard(
     wizard = SetupWizard(config=config, username=username, device=device)
     apply_window_icon(wizard)
     wizard.show()
-    app.exec_()
+    app.exec()
     return wizard.exit_code

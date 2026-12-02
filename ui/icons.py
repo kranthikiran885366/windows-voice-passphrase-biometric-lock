@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QApplication, QWidget
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication, QWidget
 
 from config.branding import APP_NAME, PUBLISHER, VERSION, icon_path
 

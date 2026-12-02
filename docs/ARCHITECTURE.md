@@ -19,7 +19,7 @@ main.py
   -> voice_auth/liveness_detector.py DSP liveness
   -> voice_auth/enrollment_pipeline.py
   -> voice_auth/verification_pipeline.py
-  -> ui/lockscreen.py                PyQt5 lock window
+  -> ui/lockscreen.py                PySide6 lock window
   -> windows/kiosk.py                keyboard hook + taskbar
   -> windows/windows_integration.py  LockWorkStation, autostart, mutex
 ```
@@ -140,7 +140,8 @@ These exist in the repository but are **not** imported by the product path:
   `offline_verification.py` — experimental voice/face/iris research code.
 - `security/threat_detection.py`, `notification_system.py`,
   `developer_failsafe.py` — optional alerting and a developer override flow.
-- `ui/avatar_system.py`, `ui/waveform_animation.py` — unused visual effects.
+- `ui/waveform_animation.py` - unused visual effect. The 3D OpenGL avatar is
+  archived at `docs/archive/legacy/avatar_system.py` (PyQt5/QGLWidget era).
 - `voice_bot/` and `demo/` — demos.
 - `config/offline_mode.py`, `config/sync_manager.py` — cloud/sync stubs.
 

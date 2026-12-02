@@ -29,7 +29,8 @@ to those components; they do not change the MIT license of VoxLock's own code.
 
 | Component | License | Notes |
 | --- | --- | --- |
-| PyQt5 | GPL-3.0-only or commercial | See "Commercial use" below. |
+| PySide6 / shiboken6 | LGPL-3.0-only (or GPL-2.0/3.0, or commercial) | Used under LGPL-3.0. Dynamically linked; license texts in `licenses/`. |
+| Qt 6 (Core, Gui, Widgets) | LGPL-3.0-only (or commercial) | Dynamically linked Qt libraries in the one-folder build. |
 | PyTorch | BSD-3-Clause | https://github.com/pytorch/pytorch |
 | SpeechBrain | Apache-2.0 | https://github.com/speechbrain/speechbrain |
 | `speechbrain/spkrec-ecapa-voxceleb` model | Apache-2.0 | Pretrained speaker embedding model. |
@@ -47,15 +48,21 @@ to those components; they do not change the MIT license of VoxLock's own code.
 
 ## Commercial use
 
-VoxLock's own code is MIT-licensed and may be used commercially. However,
-**PyQt5 is dual-licensed under GPL-3.0 and a commercial Riverbank license**.
-Distributing a proprietary VoxLock build that includes PyQt5 requires either:
+VoxLock's own code is MIT-licensed and may be used commercially. The GUI uses
+**PySide6 under LGPL-3.0**, not GPL-only PyQt5, so a proprietary VoxLock build
+is permitted provided the LGPL obligations are met:
 
-1. releasing the combined work under GPL-3.0-compatible terms, or
-2. purchasing a commercial PyQt5 license from Riverbank Computing.
+1. The Qt/PySide6 libraries are dynamically linked and shipped as separate
+   DLLs in the one-folder build, so users can replace them.
+2. The LGPL-3.0 and GPL-3.0 texts are included in `licenses/` and shipped with
+   the installer.
+3. This notice states that PySide6 and Qt are used under LGPL-3.0 and that
+   VoxLock's own code remains MIT.
+4. Any modifications to Qt or PySide6 itself must be released under the LGPL.
 
-This is a distribution decision for the publisher and is not resolved by the
-MIT license above.
+This is not legal advice. Have counsel review the final distribution,
+especially if you later add Qt modules that are GPL-only (for example Qt
+Charts, Qt Data Visualization, or Qt Virtual Keyboard).
 
 ## Attribution
 

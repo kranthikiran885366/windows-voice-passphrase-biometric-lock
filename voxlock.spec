@@ -45,6 +45,8 @@ ROOT = Path(SPECPATH)
 datas = [
     (str(ROOT / "config" / "system_config.json"), "config"),
     (str(ROOT / "windows" / "app_icon.ico"), "windows"),
+    (str(ROOT / "licenses" / "LGPL-3.0.txt"), "licenses"),
+    (str(ROOT / "licenses" / "GPL-3.0.txt"), "licenses"),
     (
         str(ROOT / "ai_models" / "pretrained" / "spkrec-ecapa-voxceleb"),
         "ai_models/pretrained/spkrec-ecapa-voxceleb",
@@ -80,6 +82,10 @@ hiddenimports = [
 # Experimental modules are not part of the product path and are intentionally
 # excluded to keep the installer small.
 excludes = [
+    # The GUI is PySide6 (LGPL). Do not pull in other bindings.
+    "PyQt5",
+    "PyQt6",
+    "tkinter",
     "tensorflow",
     "keras",
     "cv2",

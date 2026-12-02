@@ -23,16 +23,16 @@ DPAPI-protected key on Windows.
 
 | Measure | Value |
 | --- | --- |
-| Local v1 product (single Windows PC) | **~85% complete** |
-| Public commercial release | **~60–65% complete** |
-| Test suite | 62 passed, 1 skipped (POSIX-only) |
+| Local v1 product (single Windows PC) | **~90% complete** |
+| Public commercial release | **~70% complete** |
+| Test suite | 64 passed, 1 skipped (POSIX-only) |
 | Version | 1.0.0 |
 
 The core path (voice capture → ECAPA verification → encrypted profile →
 lock screen) works end to end. What is still missing before a public
 commercial release: a code-signing certificate, a real-human FAR/FRR
-benchmark, a PyQt5 licensing decision, "VoxLock" trademark/domain clearance,
-and a git-history secret purge. The full breakdown and evidence are in
+benchmark, "VoxLock" trademark/domain clearance, and a git-history secret
+purge. The full breakdown and evidence are in
 [docs/STATUS.md](docs/STATUS.md).
 
 ## What is real in this build
@@ -63,7 +63,7 @@ experimental; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Windows 10 or Windows 11
 - Python 3.10, 3.11, or 3.12 (tested on 3.11.9)
 - A microphone the current user can access
-- ~800 MB disk for PyTorch, SpeechBrain, and the ~85 MB model
+- ~1.2 GB disk for PyTorch, SpeechBrain, PySide6, and the ~85 MB model
 - No administrator rights for normal use
 
 ## Install
@@ -344,8 +344,9 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for project layout,
 
 ## License
 
-MIT for VoxLock's own code. See [LICENSE](LICENSE) for third-party notices;
-PyQt5 is GPL-3.0/commercial dual-licensed, which affects proprietary
-distribution.
+MIT for VoxLock's own code. See [LICENSE](LICENSE) for third-party notices.
+The GUI uses **PySide6/Qt under LGPL-3.0** (dynamically linked, with license
+texts in `licenses/`), so proprietary distribution is permitted without a
+commercial Qt license.
 
 VoxLock is published by **VoxLock Labs**.

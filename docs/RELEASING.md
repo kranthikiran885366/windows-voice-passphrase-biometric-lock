@@ -108,9 +108,9 @@ That artifact is for testing, not for public distribution.
 ## 7. Known release blockers
 
 - No signed binary means Smart App Control and SmartScreen may block the app.
-- PyQt5 is GPL-3.0/commercial dual-licensed. A proprietary installer that
-  bundles PyQt5 needs a Riverbank commercial license or a GPL-compatible
-  release. See `LICENSE`.
+- PySide6 and Qt are used under **LGPL-3.0**. Ship `licenses/LGPL-3.0.txt` and
+  `licenses/GPL-3.0.txt`, keep the Qt libraries dynamically linked, and do not
+  add GPL-only Qt modules without re-checking the license. See `LICENSE`.
 - Accuracy has only been measured with synthesized speech and one microphone.
   Run `evaluate` on real speakers before making accuracy claims.
 - The app is a post-logon session lock, not a Windows Credential Provider.
