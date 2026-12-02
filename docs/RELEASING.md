@@ -42,6 +42,14 @@ The installer is written to `dist\installer\VoxLock-<version>-setup.exe`.
 It is per-user (`%LOCALAPPDATA%\Programs\VoxLock`), requires no
 administrator rights, and does not delete enrolled profiles on uninstall.
 
+Verify the layout, publisher metadata, Qt runtime, license texts, bundled
+model, and installer without launching the binaries (useful when Smart App
+Control blocks unsigned executables):
+
+```powershell
+powershell -File scripts\verify_release.ps1
+```
+
 ## 4. Sign the binaries
 
 An unsigned binary triggers SmartScreen and may be blocked by Smart App Control.
@@ -93,9 +101,10 @@ together, then run `python -m pytest tests/test_branding.py -q`.
 
 `.github/workflows/release.yml` runs on tags matching `v*` and on manual
 dispatch. It runs the tests, downloads the model, builds with PyInstaller,
-smoke-tests the packaged executable, builds the installer, signs when these
-repository secrets are set, writes `SHA256SUMS.txt`, uploads artifacts, and
-creates a draft GitHub release.
+smoke-tests the packaged executable, builds the installer, verifies the release
+layout with `scripts/verify_release.ps1`, signs when these repository secrets
+are set, writes `SHA256SUMS.txt`, uploads artifacts, and creates a draft GitHub
+release.
 
 | Secret | Meaning |
 | --- | --- |

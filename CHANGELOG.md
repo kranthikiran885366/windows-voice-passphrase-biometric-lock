@@ -19,6 +19,9 @@ All notable changes to VoxLock are documented here. The format follows
 - `support-bundle` command that packages diagnostics and the app log without
   profiles, keys, PIN hashes, or raw audit entries.
 - Per-user Inno Setup installer and `scripts/sign_release.ps1` signing helper.
+- `scripts/verify_release.ps1`, which validates the packaged layout, publisher
+  metadata, Qt runtime, license texts, bundled model, and installer without
+  launching the unsigned binaries.
 - Release workflow that builds, smoke-tests, installs, signs when secrets are
   present, and publishes checksums.
 - Privacy notice, support guide, release guide, and a git-history purge script.
