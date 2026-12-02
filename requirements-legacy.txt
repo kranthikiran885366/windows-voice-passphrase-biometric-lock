@@ -1,8 +1,8 @@
 # Optional dependencies for the experimental modules that are not part of the
 # product authentication path: ai_models/* (legacy untrained models),
 # security/threat_detection.py, security/notification_system.py,
-# voice_auth/multi_biometric_verification.py, ui/avatar_system.py, and the
-# voice_bot demo. Install these only if you are working on those modules.
+# voice_auth/multi_biometric_verification.py, docs/archive/legacy/avatar_system.py,
+# and the voice_bot demo. Install these only if you are working on those modules.
 tensorflow>=2.14,<2.16
 opencv-python>=4.8,<5
 scikit-learn>=1.3,<2

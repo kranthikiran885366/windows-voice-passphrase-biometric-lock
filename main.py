@@ -512,7 +512,7 @@ def cmd_doctor(args) -> int:
     report("Python >= 3.10", sys.version_info >= (3, 10), sys.version.split()[0])
     report("64-bit Python", sys.maxsize > 2**32, platform.machine())
 
-    for module in ("numpy", "librosa", "soundfile", "sounddevice", "torch", "speechbrain", "cryptography", "PyQt5"):
+    for module in ("numpy", "librosa", "soundfile", "sounddevice", "torch", "speechbrain", "cryptography", "PySide6"):
         try:
             __import__(module)
             report(f"import {module}", True)
@@ -826,7 +826,7 @@ def cmd_support_bundle(args) -> int:
         "",
         "Packages:",
     ]
-    for module in ("numpy", "scipy", "librosa", "soundfile", "sounddevice", "torch", "speechbrain", "cryptography", "PyQt5"):
+    for module in ("numpy", "scipy", "librosa", "soundfile", "sounddevice", "torch", "speechbrain", "cryptography", "PySide6"):
         try:
             imported = __import__(module)
             lines.append(f"  {module}: {getattr(imported, '__version__', 'unknown')}")

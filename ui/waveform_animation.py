@@ -3,9 +3,9 @@ Advanced Animated Waveform - Real-time frequency band visualization
 Shows 40 frequency bands with smooth animations and gradient colors
 """
 
-from PyQt5.QtWidgets import QWidget
-from PyQt5.QtCore import Qt, QTimer, QRect
-from PyQt5.QtGui import QPainter, QPen, QColor, QBrush, QLinearGradient
+from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import Qt, QTimer, QRect
+from PySide6.QtGui import QPainter, QPen, QColor, QBrush, QLinearGradient
 import math
 import numpy as np
 

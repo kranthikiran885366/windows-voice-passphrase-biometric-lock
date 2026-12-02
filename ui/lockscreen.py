@@ -19,9 +19,9 @@ import threading
 from datetime import datetime
 from typing import Optional
 
-from PyQt5.QtCore import QObject, QRegularExpression, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QRegularExpressionValidator
-from PyQt5.QtWidgets import (
+from PySide6.QtCore import QObject, QRegularExpression, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
@@ -57,8 +57,8 @@ AUTH_SENTENCES = [
 
 
 class VerificationWorker(QObject):
-    level = pyqtSignal(float)
-    finished = pyqtSignal(dict)
+    level = Signal(float)
+    finished = Signal(dict)
 
     def __init__(self, verifier: VerificationPipeline) -> None:
         super().__init__()
@@ -91,7 +91,7 @@ class VerificationWorker(QObject):
 
 
 class ModelWarmupWorker(QObject):
-    finished = pyqtSignal(bool, str)
+    finished = Signal(bool, str)
 
     def __init__(self, verifier: VerificationPipeline) -> None:
         super().__init__()
@@ -614,5 +614,5 @@ def run_lockscreen(
     window = MainLockscreen(username=username, config=config, kiosk=kiosk, device=device)
     apply_window_icon(window)
     window.show()
-    app.exec_()
+    app.exec()
     return window.exit_code

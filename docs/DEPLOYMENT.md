@@ -8,7 +8,7 @@ rights are required for normal use.
 - Windows 10 22H2 or Windows 11
 - Python 3.10-3.12, 64-bit
 - A working microphone visible in **Settings → System → Sound → Input**
-- ~800 MB free disk for PyTorch, SpeechBrain, and the model
+- ~1.2 GB free disk for PyTorch, SpeechBrain, PySide6, and the model
 - The user's own Windows account (standard user is recommended)
 
 ## 2. Install

@@ -19,7 +19,7 @@ config/                     dataclass configuration + JSON defaults
 config/branding.py          product name, publisher, version, icon path
 security/                   encryption, profiles, PIN, audit, lockout
 voice_auth/                 capture, embedding, liveness, pipelines
-ui/                         PyQt5 lock screen and stylesheet
+ui/                         PySide6 lock screen and stylesheet
 ui/icons.py                 Qt identity and window icon helpers
 windows/                    kiosk hook, LockWorkStation, autostart, mutex
 tests/                      pytest suite

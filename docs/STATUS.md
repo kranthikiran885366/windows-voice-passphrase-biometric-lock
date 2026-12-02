@@ -29,12 +29,12 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
 | Backup, restore, key rotation | 90% | Passphrase-encrypted portable backup, staged rotation with rollback, tested. |
 | Windows integration | 85% | Per-user autostart, `LockWorkStation`, single-instance guard, kiosk keyboard hook, taskbar hiding, Smart App Control detection. |
 | Multi-user and multi-PC | 80% | Per-account profiles, `users` command, per-user autostart, encrypted backup/restore for migration; no central management or fleet console. |
-| UI, branding, accessibility | 85% | Lock screen, setup wizard, multi-resolution icon in exe/installer/windows, publisher and version shown in the UI, accessible names/descriptions, focus-visible styles. |
-| Packaging | 85% | PyInstaller one-folder build with publisher/version metadata, per-user Inno Setup installer, packaged `doctor` validation in CI. |
-| Automated tests | 85% | 62 passed, 1 skipped (POSIX-only). No hardware-in-the-loop or human-speaker tests in CI. |
+| UI, branding, accessibility | 90% | PySide6/Qt 6 lock screen and wizard, multi-resolution icon in exe/installer/windows, publisher and version shown in the UI, accessible names/descriptions, focus-visible styles; offscreen smoke tests. |
+| Packaging | 90% | PyInstaller one-folder build with publisher/version metadata, per-user Inno Setup installer, packaged `doctor` validation in CI. |
+| Automated tests | 85% | 64 passed, 1 skipped (POSIX-only). No hardware-in-the-loop or human-speaker tests in CI. |
 | Documentation, privacy, support | 90% | README, architecture, security, privacy, deployment, support, troubleshooting, release guide. |
-| **Overall as a local v1 product** | **~85%** | Usable end to end on one Windows PC. |
-| **Overall as a public commercial release** | **~60–65%** | See blockers below. |
+| **Overall as a local v1 product** | **~90%** | Usable end to end on one Windows PC. |
+| **Overall as a public commercial release** | **~70%** | See blockers below. |
 
 ## Verified evidence
 
@@ -53,7 +53,8 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
   matching publisher and `VersionInfo*` fields.
 - The application icon is a multi-resolution ICO (16-256 px) and is embedded in
   the executable and installer, applied to Qt windows, and covered by tests.
-- Full test suite: 62 passed, 1 skipped (POSIX-only).
+- Full test suite: 64 passed, 1 skipped (POSIX-only), including offscreen PySide6
+  window construction smoke tests.
 
 ## Known gaps before a public commercial release
 
@@ -66,15 +67,16 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
 2. **Human accuracy benchmark.** Accuracy has only been measured with
    synthesized speech and one microphone. Run `evaluate` with real speakers
    before publishing FAR/FRR claims.
-3. **PyQt5 licensing.** PyQt5 is GPL-3.0/commercial dual-licensed. A
-   proprietary installer needs a Riverbank commercial license or a
-   GPL-compatible release. See `LICENSE`.
-4. **Trademark and domain clearance.** “VoxLock” / “VoxLock Labs” must be
-   checked before public branding.
-5. **Git history.** The old repository history contains a previously committed
+3. **Trademark and domain clearance.** An automated GitHub check on
+   2026-12-01 found an active Apache-2.0 voice-isolation project named VoxLock
+   (`arbazsiddiqui/voxlock`), a "VoxLock Shield" browser extension, and several
+   smaller VoxLock repositories. They overlap with voice/security software, so
+   "VoxLock" is **not cleared**. Keep it only after a professional trademark
+   search, or rename before public launch.
+4. **Git history.** The old repository history contains a previously committed
    key file. Run `scripts/purge_secret_history.ps1` and force-push before
    publishing the repository.
-6. **Screen-lock boundary.** The kiosk blocks common shortcuts but is a
+5. **Screen-lock boundary.** The kiosk blocks common shortcuts but is a
    deterrent, not a security boundary. A determined local user can bypass it.
 
 ## Support

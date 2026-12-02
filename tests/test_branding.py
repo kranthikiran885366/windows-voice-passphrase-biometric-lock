@@ -93,16 +93,16 @@ def test_qt_identity_and_window_icon():
     import subprocess
     import sys
 
-    assert importlib.util.find_spec("PyQt5") is not None, "PyQt5 is required"
+    assert importlib.util.find_spec("PySide6") is not None, "PySide6 is required"
 
-    # Run in a subprocess: importing PyQt5 adds its Qt5\bin directory to the
+    # Run in a subprocess: importing PySide6 adds its Qt6\bin directory to the
     # Windows DLL search path, which can make a later torch import fail with
     # WinError 1114 (c10.dll initialization). Isolating the Qt check keeps the
     # rest of the suite (and the real ECAPA tests) in a clean process.
     script = r"""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt5.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 from config.branding import APP_NAME, PUBLISHER, VERSION
 from ui.icons import apply_app_identity, apply_window_icon
 
