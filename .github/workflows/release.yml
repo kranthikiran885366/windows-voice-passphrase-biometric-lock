@@ -87,19 +87,10 @@ jobs:
             Remove-Item $pfx -Force -ErrorAction SilentlyContinue
           }
 
-      - name: Verify publisher metadata
+      - name: Verify release layout and publisher metadata
         shell: pwsh
         run: |
-          $exe = (Get-Item "dist\VoxLock\VoxLock.exe").VersionInfo
-          if ($exe.CompanyName -ne "VoxLock Labs") { throw "Wrong exe CompanyName: $($exe.CompanyName)" }
-          if ($exe.ProductName -ne "VoxLock") { throw "Wrong exe ProductName: $($exe.ProductName)" }
-          if ($exe.OriginalFilename -ne "VoxLock.exe") { throw "Wrong OriginalFilename: $($exe.OriginalFilename)" }
-
-          $setup = Get-ChildItem "dist\installer\*.exe" | Select-Object -First 1
-          if (-not $setup) { throw "Installer was not built" }
-          $info = $setup.VersionInfo
-          if ($info.CompanyName -ne "VoxLock Labs") { throw "Wrong installer CompanyName: $($info.CompanyName)" }
-          if ($info.ProductName -ne "VoxLock") { throw "Wrong installer ProductName: $($info.ProductName)" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify_release.ps1
 
       - name: Installer smoke test
         shell: pwsh

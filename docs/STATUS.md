@@ -55,6 +55,17 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
   the executable and installer, applied to Qt windows, and covered by tests.
 - Full test suite: 64 passed, 1 skipped (POSIX-only), including offscreen PySide6
   window construction smoke tests.
+- 2026-12-02 local release build: PyInstaller one-folder build with PySide6
+  6.12.1 / Qt 6 succeeded. `dist\VoxLock` contains Qt6Core/Gui/Widgets, the
+  `qwindows` platform plugin, the 84.9 MB ECAPA model, and both license texts.
+  `scripts/verify_release.ps1` passes; `VoxLock-1.0.0-setup.exe` compiles at
+  269.9 MB with `VoxLock Labs` metadata.
+- This development PC's Smart App Control policy blocks the unsigned
+  `VoxLock.exe` and the unsigned installer (CodeIntegrity events 3077/3033),
+  so dynamic smoke tests run in CI or on a machine without that policy.
+- The GitHub Actions jobs for the 2026-12-02 branch could not start because the
+  repository account has a billing issue. The workflow YAML validates locally,
+  but the hosted run is pending billing resolution.
 
 ## Known gaps before a public commercial release
 
