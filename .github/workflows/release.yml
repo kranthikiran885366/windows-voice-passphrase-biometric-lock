@@ -47,7 +47,7 @@ jobs:
           if (Test-Path $log) { Get-Content $log -Tail 40 }
           if ($proc.ExitCode -ne 0) { throw "Packaged doctor failed with exit code $($proc.ExitCode)" }
 
-      - name: Sign application
+      - name: Sign application binaries
         if: env.HAS_SIGNING_CERT == 'true'
         shell: pwsh
         env:
@@ -57,7 +57,10 @@ jobs:
           $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
           try {
-            powershell -File scripts\sign_release.ps1 -Path "dist\VoxLock\VoxLock.exe" -PfxPath $pfx -PfxPassword $env:PFX_PASSWORD
+            powershell -File scripts\sign_release.ps1 `
+              -Path "dist\VoxLock\VoxLock.exe" `
+              -Folder "dist\VoxLock" `
+              -PfxPath $pfx -PfxPassword $env:PFX_PASSWORD
           } finally {
             Remove-Item $pfx -Force -ErrorAction SilentlyContinue
           }
