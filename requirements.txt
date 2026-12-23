@@ -19,3 +19,8 @@ speechbrain>=1.1,<1.2
 cryptography>=42,<50
 PySide6-Essentials>=6.7,<7
 pywin32>=306; sys_platform == "win32"
+
+# Voice assistant dependencies (optional, enabled via voice.enabled config)
+PyOpenGL>=3.1.6,<4
+speech_recognition>=3.10,<4
+pocketsphinx>=5.1,<6
