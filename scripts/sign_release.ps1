@@ -71,6 +71,11 @@ if ($PfxPath) {
 
 foreach ($file in $Path) {
     if (-not (Test-Path $file)) { Write-Error "File not found: $file"; exit 1 }
+    $sig = Get-AuthenticodeSignature $file
+    if ($sig.Status -eq 'Valid') {
+        Write-Host "Skipping $file (already signed by $($sig.SignerCertificate.Subject))"
+        continue
+    }
     Write-Host "Signing $file"
     & $signTool @signArgs $file
     if ($LASTEXITCODE -ne 0) { Write-Error "Signing failed for $file"; exit $LASTEXITCODE }
@@ -82,6 +87,11 @@ if ($Folder) {
     if (-not (Test-Path -LiteralPath $Folder)) { Write-Error "Folder not found: $Folder"; exit 1 }
     $folderFiles = Get-ChildItem -LiteralPath $Folder -Recurse -Include *.exe,*.dll -File -ErrorAction SilentlyContinue
     foreach ($file in $folderFiles) {
+        $sig = Get-AuthenticodeSignature $file.FullName
+        if ($sig.Status -eq 'Valid') {
+            Write-Host "Skipping $($file.FullName) (already signed by $($sig.SignerCertificate.Subject))"
+            continue
+        }
         Write-Host "Signing $($file.FullName)"
         & $signTool @signArgs $file.FullName
         if ($LASTEXITCODE -ne 0) {
