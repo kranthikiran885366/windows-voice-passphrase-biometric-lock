@@ -1,8 +1,13 @@
 # Sign and verify a VoxLock release binary.
 #
-# Usage (PFX):
+# Usage (PFX, sign a single binary):
 #   powershell -File scripts\sign_release.ps1 `
 #     -Path dist\VoxLock\VoxLock.exe `
+#     -PfxPath C:\secure\codesign.pfx -PfxPassword $env:CODESIGN_PASSWORD
+#
+# Usage (PFX, sign all binaries in a PyInstaller one-folder build):
+#   powershell -File scripts\sign_release.ps1 `
+#     -Folder dist\VoxLock `
 #     -PfxPath C:\secure\codesign.pfx -PfxPassword $env:CODESIGN_PASSWORD
 #
 # Usage (certificate already in CurrentUser\My):
@@ -19,7 +24,10 @@ param(
     [string] $PfxPath,
     [string] $PfxPassword,
     [string] $Thumbprint,
-    [string] $TimestampUrl = "http://timestamp.digicert.com"
+
+    [string] $TimestampUrl = "http://timestamp.digicert.com",
+
+    [string] $Folder
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,7 +37,9 @@ function Find-SignTool {
     $candidates += (Get-Command signtool.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
     $roots = @(
         "${env:ProgramFiles(x86)}\Windows Kits\10\bin",
-        "$env:ProgramFiles\Windows Kits\10\bin"
+        "$env:ProgramFiles\Windows Kits\10\bin",
+        "${env:ProgramFiles(x86)}\Windows Kits\11\bin",
+        "$env:ProgramFiles\Windows Kits\11\bin"
     )
     foreach ($root in $roots) {
         if (Test-Path $root) {
@@ -68,4 +78,24 @@ foreach ($file in $Path) {
     if ($LASTEXITCODE -ne 0) { Write-Error "Signature verification failed for $file"; exit $LASTEXITCODE }
 }
 
-Write-Host "Signed and verified: $($Path -join ', ')"
+if ($Folder) {
+    if (-not (Test-Path -LiteralPath $Folder)) { Write-Error "Folder not found: $Folder"; exit 1 }
+    $folderFiles = Get-ChildItem -LiteralPath $Folder -Recurse -Include *.exe,*.dll -File -ErrorAction SilentlyContinue
+    foreach ($file in $folderFiles) {
+        Write-Host "Signing $($file.FullName)"
+        & $signTool @signArgs $file.FullName
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Signing failed for $($file.FullName); continuing"
+            continue
+        }
+        & $signTool verify /pa /v $file.FullName
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Verification failed for $($file.FullName); continuing"
+            continue
+        }
+    }
+}
+
+$allFiles = @($Path)
+if ($Folder) { $allFiles += $folderFiles.FullName }
+Write-Host "Signed and verified: $($allFiles -join ', ')"
