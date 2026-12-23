@@ -75,4 +75,5 @@ testpaths = ["tests"]
 addopts = "-ra"
 markers = [
     "slow: tests that load the pretrained model or synthesise speech",
+    "end_to_end: tests that run the full enroll -> verify user flow",
 ]

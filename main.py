@@ -268,14 +268,26 @@ def cmd_onboard(args) -> int:
 
 
 def cmd_launch(args) -> int:
-    """Entry point used when the packaged app is started without arguments."""
+    """Entry point used when the packaged app is started without arguments.
+
+    First-time flow: no enrolled profile means the setup wizard opens. When the
+    wizard finishes enrollment, the lock screen opens immediately so the new
+    user can verify their voice and finish setup end to end.
+    """
     from types import SimpleNamespace
 
     from security.profile_store import ProfileStore
 
     users = ProfileStore().list_users()
     if not users:
-        return cmd_onboard(args)
+        code = cmd_onboard(args)
+        if code != EXIT_OK:
+            return code
+        users = ProfileStore().list_users()
+        if not users:
+            println("No voice profile was created. First-time setup is incomplete.")
+            return EXIT_ERROR
+        println("\nSetup complete. Verifying your voice now…")
 
     # The product is scoped to one enrolled user per Windows account. If more
     # than one exists, use the first so a double-click still opens a lock screen.

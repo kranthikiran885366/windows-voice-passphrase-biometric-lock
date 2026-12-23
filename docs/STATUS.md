@@ -23,7 +23,7 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
 | --- | --- | --- |
 | Voice capture and preprocessing | 90% | Real `sounddevice`/PortAudio capture verified on hardware; VAD/silence stop, resampling, quality gates. |
 | Speaker verification | 90% | Real SpeechBrain ECAPA-TDNN (`spkrec-ecapa-voxceleb`), cosine scoring, per-user calibrated threshold. TTS validation: genuine 0.940, impostor 0.592, threshold 0.795. |
-| Enrollment and onboarding | 85% | CLI and GUI wizard enroll five live samples, reject poor audio, optionally set a PIN and autostart. |
+| Enrollment and onboarding | 90% | CLI and GUI wizard enroll five live samples, reject poor audio, optionally set a PIN and autostart; end-to-end test covers fresh state → enroll → verify genuine → reject impostor. |
 | PIN fallback and lockout | 90% | PBKDF2-HMAC-SHA256, per-user salt, constant-time compare, persistent lockout. |
 | Storage and encryption | 90% | Fernet profiles, DPAPI-wrapped master key, atomic writes, tamper rejection, encrypted audit log. |
 | Backup, restore, key rotation | 90% | Passphrase-encrypted portable backup, staged rotation with rollback, tested. |
