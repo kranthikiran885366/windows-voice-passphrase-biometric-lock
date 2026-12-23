@@ -25,7 +25,7 @@ DPAPI-protected key on Windows.
 | --- | --- |
 | Local v1 product (single Windows PC) | **~90% complete** |
 | Public commercial release | **~70% complete** |
-| Test suite | 64 passed, 1 skipped (POSIX-only) |
+| Test suite | 65 passed, 1 skipped (POSIX-only) |
 | Version | 1.0.0 |
 
 The core path (voice capture → ECAPA verification → encrypted profile →

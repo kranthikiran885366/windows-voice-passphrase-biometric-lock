@@ -31,7 +31,7 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
 | Multi-user and multi-PC | 80% | Per-account profiles, `users` command, per-user autostart, encrypted backup/restore for migration; no central management or fleet console. |
 | UI, branding, accessibility | 90% | PySide6/Qt 6 lock screen and wizard, multi-resolution icon in exe/installer/windows, publisher and version shown in the UI, accessible names/descriptions, focus-visible styles; offscreen smoke tests. |
 | Packaging | 90% | PyInstaller one-folder build with publisher/version metadata, per-user Inno Setup installer, packaged `doctor` validation in CI. |
-| Automated tests | 85% | 64 passed, 1 skipped (POSIX-only). No hardware-in-the-loop or human-speaker tests in CI. |
+| Automated tests | 85% | 65 passed, 1 skipped (POSIX-only), including offscreen PySide6 window construction smoke tests and an end-to-end first-time setup test. No hardware-in-the-loop or human-speaker tests in CI. |
 | Documentation, privacy, support | 90% | README, architecture, security, privacy, deployment, support, troubleshooting, release guide. |
 | **Overall as a local v1 product** | **~90%** | Usable end to end on one Windows PC. |
 | **Overall as a public commercial release** | **~70%** | See blockers below. |
@@ -53,8 +53,8 @@ sign-in screen, and cannot protect a powered-off or pre-logon machine.
   matching publisher and `VersionInfo*` fields.
 - The application icon is a multi-resolution ICO (16-256 px) and is embedded in
   the executable and installer, applied to Qt windows, and covered by tests.
-- Full test suite: 64 passed, 1 skipped (POSIX-only), including offscreen PySide6
-  window construction smoke tests.
+- Full test suite: 65 passed, 1 skipped (POSIX-only), including offscreen PySide6
+  window construction smoke tests and an end-to-end first-time setup test.
 - 2026-12-02 local release build: PyInstaller one-folder build with PySide6
   6.12.1 / Qt 6 succeeded. `dist\VoxLock` contains Qt6Core/Gui/Widgets, the
   `qwindows` platform plugin, the 84.9 MB ECAPA model, and both license texts.
