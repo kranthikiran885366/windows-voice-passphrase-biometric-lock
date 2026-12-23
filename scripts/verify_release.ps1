@@ -49,6 +49,12 @@ if (Test-Path -LiteralPath $exe) {
     Check ($info.FileDescription.Trim() -like "VoxLock*") "exe FileDescription starts with VoxLock"
     Check ($info.OriginalFilename.Trim() -eq "VoxLock.exe") "exe OriginalFilename is VoxLock.exe"
     Check ($info.FileVersion.Trim() -eq "1.0.0.0") "exe FileVersion is 1.0.0.0 (got '$($info.FileVersion.Trim())')"
+
+    $exeSig = Get-AuthenticodeSignature -LiteralPath $exe
+    Check ($exeSig.Status -eq 'Valid') "exe Authenticode signature is Valid (got '$($exeSig.Status)')"
+    if ($exeSig.Status -eq 'Valid') {
+        Check ($exeSig.SignerCertificate.Subject -like "*VoxLock*") "exe signer subject contains VoxLock (got '$($exeSig.SignerCertificate.Subject)')"
+    }
 }
 
 foreach ($dll in @("Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll")) {
@@ -77,6 +83,11 @@ if (Test-Path -LiteralPath $InstallerDir) {
         Check ($setupInfo.CompanyName.Trim() -eq "VoxLock Labs") "installer CompanyName is 'VoxLock Labs'"
         Check ($setupInfo.ProductName.Trim() -eq "VoxLock") "installer ProductName is 'VoxLock'"
         Check ($setup.Length -gt 100MB) "installer size looks complete ($([math]::Round($setup.Length / 1MB, 1)) MB)"
+        $setupSig = Get-AuthenticodeSignature -LiteralPath $setup.FullName
+        Check ($setupSig.Status -eq 'Valid') "installer Authenticode signature is Valid (got '$($setupSig.Status)')"
+        if ($setupSig.Status -eq 'Valid') {
+            Check ($setupSig.SignerCertificate.Subject -like "*VoxLock*") "installer signer subject contains VoxLock (got '$($setupSig.SignerCertificate.Subject)')"
+        }
         $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLower()
         Write-Host "  SHA256 $hash  $($setup.Name)"
     } else {
