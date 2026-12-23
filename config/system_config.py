@@ -98,6 +98,19 @@ class NotificationConfig:
 
 
 @dataclass
+class VoiceConfig:
+    """Voice assistant configuration."""
+
+    enabled: bool = False
+    microphone_device: int | None = None
+    stt_offline_first: bool = True
+    stt_online_fallback: bool = True
+    voice_responses: bool = True
+    require_liveness: bool = True
+    max_auth_seconds: float = 7.0
+
+
+@dataclass
 class SystemConfig:
     """Complete application configuration."""
 
@@ -107,6 +120,7 @@ class SystemConfig:
     biometric: BiometricConfig
     ui: UIConfig
     notification: NotificationConfig
+    voice: VoiceConfig
 
     @classmethod
     def defaults(cls) -> "SystemConfig":
@@ -117,6 +131,7 @@ class SystemConfig:
             biometric=BiometricConfig(),
             ui=UIConfig(),
             notification=NotificationConfig(),
+            voice=VoiceConfig(),
         )
 
     @classmethod
@@ -135,6 +150,7 @@ class SystemConfig:
             biometric=_from_dict(BiometricConfig, data.get("biometric")),
             ui=_from_dict(UIConfig, data.get("ui")),
             notification=_from_dict(NotificationConfig, data.get("notification")),
+            voice=_from_dict(VoiceConfig, data.get("voice")),
         )
 
     def save_to_file(self, config_path: str = DEFAULT_CONFIG_PATH) -> None:

@@ -43,5 +43,14 @@
     "enable_sms": false,
     "alert_on_failure": true,
     "alert_on_lockout": true
+  },
+  "voice": {
+    "enabled": true,
+    "microphone_device": null,
+    "stt_offline_first": true,
+    "stt_online_fallback": true,
+    "voice_responses": true,
+    "require_liveness": true,
+    "max_auth_seconds": 7.0
   }
 }

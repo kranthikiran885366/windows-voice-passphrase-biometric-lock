@@ -316,6 +316,40 @@ def cmd_lock(args) -> int:
     return EXIT_OK if ok else EXIT_ERROR
 
 
+def cmd_voice_assistant(args) -> int:
+    """Open the voice assistant panel with animated 3D character.
+
+    Provides voice-only interaction: STT, NLU, TTS, and voice-based
+    authentication using the existing ECAPA verification pipeline.
+    """
+    from PySide6.QtWidgets import QApplication
+
+    from config.system_config import SystemConfig
+    from ui.voice_assistant_panel import VoiceAssistantPanel
+
+    app = QApplication.instance() or QApplication(["VoxLock Voice Assistant"])
+    from ui.icons import apply_app_identity
+
+    apply_app_identity(app)
+
+    config = SystemConfig.load_from_file(args.config)
+    if not config.voice.enabled:
+        println(
+            "Voice assistant is disabled in configuration. Enable it with:\n"
+            "  python main.py config --set voice.enabled=true"
+        )
+        return EXIT_OK
+
+    panel = VoiceAssistantPanel()
+    panel.setWindowTitle(f"{APP_NAME} Voice Assistant")
+    from ui.icons import apply_window_icon
+
+    apply_window_icon(panel)
+    panel.show()
+    app.exec()
+    return EXIT_OK
+
+
 def cmd_download_models(args) -> int:
     from voice_auth.embedding_engine import DEFAULT_MODEL_DIR, MODEL_SOURCE, SpeakerEmbedder
 
@@ -1027,6 +1061,14 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--no-kiosk", action="store_true")
 
     add("lock", cmd_lock, "lock the Windows workstation immediately")
+    p = add(
+        "voice-assistant",
+        cmd_voice_assistant,
+        "open the voice assistant panel with animated 3D character",
+    )
+    p.add_argument(
+        "--user", default="authorized_user", help="profile for voice authentication"
+    )
     add("download-models", cmd_download_models, "download the pretrained speaker model")
     sub.choices["download-models"].add_argument("--force", action="store_true")
     add("models", cmd_models, "show speaker model status")
